@@ -9,7 +9,7 @@ import {
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { Button } from '@/components/ui';
-import { METRO_DAVAO_BOUNDS, type EventRecord } from '@/lib/events-schema';
+import { DAVAO_BOUNDS, type EventRecord } from '@/lib/events-schema';
 
 setWorkerUrl(workerUrl);
 
@@ -21,7 +21,7 @@ export interface AdminPinPickerModalProps {
   onClose: () => void;
 }
 
-/** Lazy-loaded MapLibre click-to-pin modal for one-off Metro Davao venues. */
+/** Lazy-loaded MapLibre click-to-pin modal for one-off Davao venues. */
 export default function AdminPinPickerModal({
   event,
   onSave,
@@ -31,8 +31,8 @@ export default function AdminPinPickerModal({
   const mapBoxRef = useRef<HTMLDivElement | null>(null);
   const markerRef = useRef<Marker | null>(null);
   const [coords, setCoords] = useState<{ lat: number; lng: number }>(() => ({
-    lat: event.lat ?? METRO_DAVAO_BOUNDS.center[1],
-    lng: event.lng ?? METRO_DAVAO_BOUNDS.center[0],
+    lat: event.lat ?? DAVAO_BOUNDS.center[1],
+    lng: event.lng ?? DAVAO_BOUNDS.center[0],
   }));
 
   useEffect(() => {
@@ -65,8 +65,8 @@ export default function AdminPinPickerModal({
   useEffect(() => {
     if (!mapBoxRef.current) return;
 
-    const initialLng = event.lng ?? METRO_DAVAO_BOUNDS.center[0];
-    const initialLat = event.lat ?? METRO_DAVAO_BOUNDS.center[1];
+    const initialLng = event.lng ?? DAVAO_BOUNDS.center[0];
+    const initialLat = event.lat ?? DAVAO_BOUNDS.center[1];
 
     const map = new MapLibreMap({
       container: mapBoxRef.current,
@@ -76,8 +76,8 @@ export default function AdminPinPickerModal({
       minZoom: 10,
       maxZoom: 18,
       maxBounds: [
-        [METRO_DAVAO_BOUNDS.minLng, METRO_DAVAO_BOUNDS.minLat],
-        [METRO_DAVAO_BOUNDS.maxLng, METRO_DAVAO_BOUNDS.maxLat],
+        [DAVAO_BOUNDS.minLng, DAVAO_BOUNDS.minLat],
+        [DAVAO_BOUNDS.maxLng, DAVAO_BOUNDS.maxLat],
       ],
       attributionControl: { compact: true },
     });
@@ -91,12 +91,12 @@ export default function AdminPinPickerModal({
 
     const updateFromLngLat = (lng: number, lat: number) => {
       const clampedLat = Math.min(
-        METRO_DAVAO_BOUNDS.maxLat,
-        Math.max(METRO_DAVAO_BOUNDS.minLat, Number(lat.toFixed(5))),
+        DAVAO_BOUNDS.maxLat,
+        Math.max(DAVAO_BOUNDS.minLat, Number(lat.toFixed(5))),
       );
       const clampedLng = Math.min(
-        METRO_DAVAO_BOUNDS.maxLng,
-        Math.max(METRO_DAVAO_BOUNDS.minLng, Number(lng.toFixed(5))),
+        DAVAO_BOUNDS.maxLng,
+        Math.max(DAVAO_BOUNDS.minLng, Number(lng.toFixed(5))),
       );
       marker.setLngLat([clampedLng, clampedLat]);
       setCoords({ lat: clampedLat, lng: clampedLng });
@@ -140,7 +140,7 @@ export default function AdminPinPickerModal({
             </h2>
             <p className="font-allo-friendly text-xs text-ink-secondary">
               Click anywhere on the map or drag the green pin to set exact
-              Metro Davao coordinates.
+              Davao coordinates.
             </p>
           </div>
           <button

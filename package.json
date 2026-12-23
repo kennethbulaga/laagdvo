@@ -1,5 +1,10 @@
 {
   "name": "laagdvo",
+  "description": "Web app for finding weekend markets, food fairs, gigs, runs, and recurring events in Davao City and Samal.",
+  "author": {
+    "name": "Kenneth Bulaga",
+    "url": "https://kennethbulaga.co/"
+  },
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -7,6 +12,9 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
+    "test": "node scripts/check-invariants.mjs && tsc -b --noEmit && vitest run",
+    "test:watch": "vitest",
+    "check": "pnpm test",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -34,6 +42,7 @@
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "^7.1.2",
-    "vite": "^8.4.5"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

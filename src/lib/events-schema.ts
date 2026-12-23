@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import rawVenues from '@/data/davao-venues.json';
 
-export const METRO_DAVAO_BOUNDS = {
+export const DAVAO_BOUNDS = {
   minLat: 6.95,
   maxLat: 7.4,
   minLng: 125.25,
@@ -56,13 +56,13 @@ export const RecurrenceDaySchema = z.number().int().min(0).max(6);
 
 export const DavaoCoordLatSchema = z
   .number()
-  .min(METRO_DAVAO_BOUNDS.minLat)
-  .max(METRO_DAVAO_BOUNDS.maxLat);
+  .min(DAVAO_BOUNDS.minLat)
+  .max(DAVAO_BOUNDS.maxLat);
 
 export const DavaoCoordLngSchema = z
   .number()
-  .min(METRO_DAVAO_BOUNDS.minLng)
-  .max(METRO_DAVAO_BOUNDS.maxLng);
+  .min(DAVAO_BOUNDS.minLng)
+  .max(DAVAO_BOUNDS.maxLng);
 
 export const HttpsUrlSchema = z
   .string()
@@ -83,7 +83,7 @@ export const ExtractedEventSchema = z
     end_at: z.iso.datetime({ offset: true }),
     entry_fee: z.string().trim().min(1).max(60).default('Free'),
     is_valid_event_poster: z.boolean(),
-    is_metro_davao: z.boolean(),
+    is_davao: z.boolean(),
     confidence: z.enum(['high', 'medium', 'low']),
   })
   .refine((data) => Date.parse(data.end_at) >= Date.parse(data.start_at), {
@@ -109,7 +109,7 @@ export const EventRecordSchema = z.object({
   entry_fee: z.string(),
   poster_url: z.string().url().nullable(),
   source_url: HttpsUrlSchema,
-  is_metro_davao: z.boolean(),
+  is_davao: z.boolean(),
   status: EventStatusSchema,
   created_at: z.iso.datetime({ offset: true }),
   updated_at: z.iso.datetime({ offset: true }),
@@ -139,7 +139,7 @@ function normalizeVenueText(input: string): string {
 }
 
 /**
- * Matches a free-text venue name from a poster or form against curated Metro Davao venues.
+ * Matches a free-text venue name from a poster or form against curated Davao venues.
  * Prefers exact alias/name match, then longest substring alias match to avoid false positives.
  */
 export function matchDavaoVenue(venueName: string): DavaoVenue | null {
@@ -174,7 +174,7 @@ const GOOGLE_MAPS_AT_RE = /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/;
 
 /**
  * Parses exact place `!3d<lat>!4d<lng>` (or fallback camera `@lat,lng`) from a Google Maps URL
- * and validates it sits inside Metro Davao bounds.
+ * and validates it sits inside Davao bounds.
  * Short links (maps.app.goo.gl) intentionally return null in v1 to avoid server-side redirect SSRF.
  */
 export function parseDavaoGoogleMapsCoords(
@@ -188,10 +188,10 @@ export function parseDavaoGoogleMapsCoords(
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
   if (
-    lat < METRO_DAVAO_BOUNDS.minLat ||
-    lat > METRO_DAVAO_BOUNDS.maxLat ||
-    lng < METRO_DAVAO_BOUNDS.minLng ||
-    lng > METRO_DAVAO_BOUNDS.maxLng
+    lat < DAVAO_BOUNDS.minLat ||
+    lat > DAVAO_BOUNDS.maxLat ||
+    lng < DAVAO_BOUNDS.minLng ||
+    lng > DAVAO_BOUNDS.maxLng
   ) {
     return null;
   }

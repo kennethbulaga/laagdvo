@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import {
   ArrowRight,
+  Crosshair,
   MapPin,
   WarningCircle,
   X,
@@ -24,7 +25,7 @@ import {
 } from '@/components/ui';
 import {
   EVENT_AREA_LABELS,
-  METRO_DAVAO_BOUNDS,
+  DAVAO_BOUNDS,
   type EventCategory,
   type EventRecord,
 } from '@/lib/events-schema';
@@ -209,13 +210,13 @@ export default function DavaoMapView({
     const map = new MapLibreMap({
       container: containerRef.current,
       style: OPENFREEMAP_STYLE,
-      center: [METRO_DAVAO_BOUNDS.center[0], METRO_DAVAO_BOUNDS.center[1]],
+      center: [DAVAO_BOUNDS.center[0], DAVAO_BOUNDS.center[1]],
       zoom: 12.2,
       minZoom: 10,
       maxZoom: 17,
       maxBounds: [
-        [METRO_DAVAO_BOUNDS.minLng, METRO_DAVAO_BOUNDS.minLat],
-        [METRO_DAVAO_BOUNDS.maxLng, METRO_DAVAO_BOUNDS.maxLat],
+        [DAVAO_BOUNDS.minLng, DAVAO_BOUNDS.minLat],
+        [DAVAO_BOUNDS.maxLng, DAVAO_BOUNDS.maxLat],
       ],
       attributionControl: { compact: true },
     });
@@ -245,14 +246,14 @@ export default function DavaoMapView({
 
   const pinnedIdsKey = pinnedEvents.map((e) => e.id).join(',');
 
-  // Reframe Metro Davao camera cleanly when filter results change
+  // Reframe Davao camera cleanly when filter results change
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (pinnedEvents.length === 0) {
       map.easeTo({
-        center: [METRO_DAVAO_BOUNDS.center[0], METRO_DAVAO_BOUNDS.center[1]],
+        center: [DAVAO_BOUNDS.center[0], DAVAO_BOUNDS.center[1]],
         zoom: 12,
         duration: 280,
       });
@@ -323,6 +324,26 @@ export default function DavaoMapView({
     });
   }, [selectedEventId, hoveredEventId, pinnedIdsKey]);
 
+  const handleRecenter = () => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (pinnedEvents.length > 1) {
+      const bounds = new LngLatBounds();
+      for (const ev of pinnedEvents) bounds.extend([ev.lng, ev.lat]);
+      map.fitBounds(bounds, {
+        padding: { top: 84, right: 56, bottom: 180, left: 56 },
+        maxZoom: 14.2,
+        duration: 300,
+      });
+      return;
+    }
+    map.easeTo({
+      center: [DAVAO_BOUNDS.center[0], DAVAO_BOUNDS.center[1]],
+      zoom: 12.2,
+      duration: 300,
+    });
+  };
+
   if (!webglSupported) {
     return (
       <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-3 bg-subtle p-6 text-center">
@@ -350,16 +371,27 @@ export default function DavaoMapView({
       <div
         ref={containerRef}
         className="h-full w-full"
-        aria-label="Interactive Metro Davao events map"
+        aria-label="Interactive Davao events map"
       />
 
       {/* Solid counter pill (zero backdrop-blur over WebGL) */}
       <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-2">
         <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-border-chunky border-b-4 bg-canvas px-3 py-1.5 font-allo-round text-xs font-extrabold text-ink tabular-nums">
           <MapPin size={15} weight="duotone" className="text-brand-deep" aria-hidden="true" />
-          {pinnedEvents.length} pinned in Metro Davao
+          {pinnedEvents.length} pinned in Davao
         </span>
       </div>
+
+      {/* Solid Recenter Davao button under top-right MapLibre zoom controls */}
+      <button
+        type="button"
+        onClick={handleRecenter}
+        title="Recenter Davao map"
+        aria-label="Recenter Davao map"
+        className="absolute right-[10px] top-[76px] z-10 inline-flex size-[30px] cursor-pointer items-center justify-center rounded-lg border-2 border-border-chunky bg-canvas text-ink shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+      >
+        <Crosshair size={16} weight="bold" aria-hidden="true" />
+      </button>
 
       {mapError ? (
         <div className="absolute left-3 right-14 top-14 z-10 rounded-2xl border-2 border-danger bg-danger-pale px-3.5 py-2 text-xs font-bold text-danger-deep">
@@ -369,7 +401,7 @@ export default function DavaoMapView({
 
       {/* Accessible text summary for screen readers (maplibre-cartography accessibility rule) */}
       <p className="sr-only" aria-live="polite">
-        Showing {pinnedEvents.length} pinned events on the Metro Davao map.
+        Showing {pinnedEvents.length} pinned events on the Davao map.
       </p>
 
       {/* Desktop inline selected-pin card (lifted above bottom-right MapLibre attribution) */}

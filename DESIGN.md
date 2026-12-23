@@ -4,7 +4,7 @@
 
 ## 1. Visual Theme & Atmosphere
 Modern, disciplined, and joyfully tactile—combining **`duolingo-design`** chunky 3D affordances with **2026 consumer-app color restraint** (like modern Duolingo, Partiful, Luma, and Airbnb) anchored to **Davao City's signature Mt. Apo Green**:
-- **1-Brand-Color Chrome Rule (No Rainbow UI):** Use **one** primary brand color (**Mt. Apo Green `#22c55e`**) for the top bar, active time pills, and main CTAs. Secondary chrome controls stay crisp neutral (**White** `+ Submit` button in the green header; **Deep Ink `#2b2b2b`** floating `LIST | MAP` switch) so they never fight the colorful event posters or map pins.
+- **1-Brand-Color Chrome Rule (No Rainbow UI):** Keep the top bar crisp white (`#ffffff`) with a `2px` bottom border, and use **one** primary brand color (**Mt. Apo Green `#22c55e` / `#16a34a`**) for the logo tile, active time pills, and main CTAs (`+ Submit`, `Open in Google Maps`, `Submit for Review`). Floating `LIST | MAP` switch stays **Deep Ink `#2b2b2b`** so chrome never fights the colorful event posters or map pins.
 - **Color Means Content:** Bright colors (Mango, Chili, Waling-Waling Purple, Gulf Blue, Kadayawan Gold, Park Green) are reserved strictly for the **6 Category Medallions & Map Pins**, plus **Kadayawan Gold (`#ffc800`)** as the single warm highlight stamp (`FREE!` / `RECURRING`).
 - **Chunky 3D Tactile Craft:** `2px` solid borders and `4px–5px` solid bottom-shadows on buttons, category medallions, cards, and the floating `LIST | MAP` game switch that physically depress on tap.
 - **Bright White Poster Frames (`#ffffff` / `#f7f7f7`):** Event cards stay clean inside so noisy Davao Facebook/IG posters stay the hero.

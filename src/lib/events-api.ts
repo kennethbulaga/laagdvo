@@ -240,7 +240,7 @@ export async function submitEventForReview(
     entry_fee: input.entry_fee || 'Free',
     poster_url: input.posterPreviewUrl ?? null,
     source_url: input.source_url,
-    is_metro_davao: true,
+    is_davao: true,
     status: 'pending',
     created_at: nowIso,
     updated_at: nowIso,

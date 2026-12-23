@@ -40,7 +40,7 @@ create table public.events (
   entry_fee text not null default 'Free',
   poster_url text,
   source_url text not null,
-  is_metro_davao boolean not null default true,
+  is_davao boolean not null default true,
   status public.event_status not null default 'pending',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),

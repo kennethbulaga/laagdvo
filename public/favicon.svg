@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">LaagDVO</title>
+  <rect x="0" y="0" width="256" height="256" rx="56" fill="#16a34a"/>
+  <g transform="translate(36 36) scale(0.71875)">
+    <path fill="#ffffff" d="M 28 56 A 28 28 0 0 1 84 56 V 154 A 14 14 0 0 0 98 168 H 200 A 28 28 0 0 1 200 224 H 56 A 28 28 0 0 1 28 196 Z"/>
+    <path fill="#ffc800" fill-rule="evenodd" d="M 129.6 112.1 A 52 52 0 1 1 206.4 112.1 L 173.2 149.4 A 6 6 0 0 1 162.8 149.4 Z M 168 54 A 22 22 0 1 0 168 98 A 22 22 0 1 0 168 54 Z"/>
+  </g>
+</svg>

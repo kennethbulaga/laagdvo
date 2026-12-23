@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Compass, Plus } from '@phosphor-icons/react';
-import { BrandMascot, Button, TactileCard } from '@/components/ui';
+import { ArrowUpRight, Compass, Plus } from '@phosphor-icons/react';
+import { BrandMascot, Button, TactileCard, buttonVariants } from '@/components/ui';
 import { fetchPublishedEvents } from '@/lib/events-api';
 import {
+  EVENT_AREA_LABELS,
   EventAreaSchema,
   EventCategorySchema,
   type EventArea,
@@ -16,6 +17,7 @@ import {
   type WhenFilter,
 } from '@/lib/manila-time';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { usePageMeta } from '@/lib/seo';
 import { EventListCard, EventListCardSkeleton } from './EventListCard';
 import { FilterDock } from './FilterDock';
 import { ViewSwitch, type HomeViewMode } from './ViewSwitch';
@@ -44,13 +46,21 @@ function parseView(raw: string | null): HomeViewMode {
 }
 
 export function HomePage() {
+  usePageMeta({
+    title: 'LaagDVO | Davao Events',
+    description:
+      'Find weekend markets, food fairs, gigs, runs, and recurring events in Davao City and Samal on a list or map, without creating an account.',
+  });
   const [searchParams, setSearchParams] = useSearchParams();
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const listRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.matchMedia('(min-width: 1024px)').matches
@@ -94,7 +104,36 @@ export function HomePage() {
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [when, area, category]);
+  }, [when, area, category, searchQuery]);
+
+  // Keyboard shortcuts: '/' focuses search, 'Escape' clears selected map pin or search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT' ||
+        target?.isContentEditable;
+
+      if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        if (document.activeElement === searchInputRef.current) {
+          if (searchQuery) {
+            setSearchQuery('');
+          } else {
+            searchInputRef.current?.blur();
+          }
+        } else if (selectedEventId !== null) {
+          setSelectedEventId(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchQuery, selectedEventId]);
 
   const updateParam = (key: string, value: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -112,12 +151,40 @@ export function HomePage() {
 
   const filteredEvents = useMemo(() => {
     const nowMs = Date.now();
+    const q = searchQuery.trim().toLowerCase();
     return events.filter((ev) => {
       if (area !== 'all' && ev.area !== area) return false;
       if (category !== 'all' && ev.category !== category) return false;
-      return matchesWhenFilter(ev, when, nowMs);
+      if (!matchesWhenFilter(ev, when, nowMs)) return false;
+      if (q) {
+        const haystack =
+          `${ev.title} ${ev.venue_name} ${EVENT_AREA_LABELS[ev.area]} ${ev.description}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
     });
-  }, [events, area, category, when]);
+  }, [events, area, category, when, searchQuery]);
+
+  // Desktop map pin -> scroll matching list card into view
+  useEffect(() => {
+    if (!isDesktop || selectedEventId === null) return;
+    const idx = filteredEvents.findIndex((e) => e.id === selectedEventId);
+    if (idx === -1) return;
+    if (idx >= visibleCount) {
+      setVisibleCount(idx + 1);
+      return;
+    }
+    const cardEl = listRef.current?.querySelector<HTMLElement>(
+      `[data-event-id="${selectedEventId}"]`,
+    );
+    cardEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [isDesktop, selectedEventId, filteredEvents, visibleCount]);
+
+  const hasActiveFilters =
+    when !== 'all' ||
+    area !== 'all' ||
+    category !== 'all' ||
+    searchQuery.trim() !== '';
 
   const handleViewChange = (nextView: HomeViewMode) => {
     // Open mobile Map with no pin preselected so the Vaul sheet only opens on explicit tap
@@ -127,6 +194,8 @@ export function HomePage() {
   };
 
   const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedEventId(null);
     const next = new URLSearchParams();
     if (view === 'map') next.set('view', 'map');
     next.set('when', 'all');
@@ -141,20 +210,20 @@ export function HomePage() {
       data-desktop-shell
       className="flex min-h-dvh flex-col bg-canvas lg:h-dvh lg:overflow-hidden"
     >
-      {/* Color-blocked Mt. Apo Green Header matching Stitch HomeList */}
-      <header className="sticky top-0 z-30 shrink-0 border-b-4 border-brand bg-brand-deep px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-6">
-        <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3">
+      {/* Crisp white header with Mt. Apo Green logo tile & primary + Submit CTA */}
+      <header className="sticky top-0 z-30 shrink-0 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-5">
+        <div className="flex w-full items-center justify-between gap-3">
           <Link
             to="/"
-            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
           >
             <BrandMascot size="md" />
             <div className="flex flex-col gap-0.5">
-              <span className="font-allo-round text-xl font-black leading-none tracking-tight text-white">
+              <span className="font-allo-round text-xl font-black leading-none tracking-tight text-ink">
                 LaagDVO
               </span>
-              <span className="inline-flex w-fit rounded-full bg-gold px-2 py-0.5 font-allo-stamp text-[10px] font-black uppercase leading-none text-ink-deep">
-                Metro Davao
+              <span className="font-allo-friendly text-xs font-semibold leading-none text-ink-secondary">
+                Davao &amp; Samal
               </span>
             </div>
           </Link>
@@ -164,7 +233,7 @@ export function HomePage() {
               <Link
                 to="/admin"
                 title="Using sample Davao data. Open the admin queue preview."
-                className="hidden sm:inline-flex min-h-9 items-center rounded-full border-2 border-ink-deep bg-gold-pale px-3 font-allo-stamp text-[11px] font-black uppercase text-ink-deep"
+                className="hidden sm:inline-flex min-h-9 items-center rounded-full border-2 border-border-chunky bg-canvas px-3 font-allo-stamp text-[11px] font-black uppercase text-ink-secondary shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
               >
                 Sample Data · Admin
               </Link>
@@ -172,7 +241,7 @@ export function HomePage() {
 
             <Link
               to="/submit"
-              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border-2 border-brand-deep bg-canvas px-4 font-allo-round text-sm font-extrabold text-ink shadow-[0_3px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className={buttonVariants({ variant: 'primary', size: 'sm' })}
             >
               <Plus size={18} weight="bold" aria-hidden="true" />
               <span>Submit</span>
@@ -181,8 +250,8 @@ export function HomePage() {
         </div>
       </header>
 
-      {/* Main responsive container: Mobile single-pane, Desktop full-bleed independent scroll split */}
-      <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col lg:min-h-0 lg:grid lg:grid-cols-[440px_1fr]">
+      {/* Main responsive container: Mobile single-pane, Desktop full-bleed edge-to-edge split */}
+      <div className="flex w-full flex-1 flex-col lg:min-h-0 lg:grid lg:grid-cols-[464px_1fr]">
         {/* Left pane (FilterDock + independently scrollable Event List on desktop; zero page-width shift) */}
         <div
           className={
@@ -195,13 +264,22 @@ export function HomePage() {
             when={when}
             area={area}
             category={category}
+            searchQuery={searchQuery}
             count={filteredEvents.length}
+            totalCount={events.length}
+            hasActiveFilters={hasActiveFilters}
+            searchInputRef={searchInputRef}
             onWhenChange={(w) => updateParam('when', w)}
             onAreaChange={(a) => updateParam('area', a)}
             onCategoryChange={(c) => updateParam('cat', c)}
+            onSearchChange={setSearchQuery}
+            onResetFilters={clearFilters}
           />
 
-          <main className="flex-1 px-4 py-4 pb-28 lg:overflow-y-auto lg:pb-8 tactile-scroller flex flex-col gap-3.5">
+          <main
+            ref={listRef}
+            className="flex-1 bg-subtle px-4 py-4 pb-28 lg:overflow-y-auto lg:pb-8 tactile-scroller flex flex-col gap-3.5"
+          >
             {error ? (
               <TactileCard padding="md" className="border-danger bg-danger-pale">
                 <p className="font-allo-round text-sm font-extrabold text-danger-deep">
@@ -232,7 +310,7 @@ export function HomePage() {
                 </span>
                 <div className="flex flex-col gap-1">
                   <h2 className="font-allo-round text-lg font-extrabold text-ink">
-                    No matching events in Metro Davao
+                    No matching events in Davao
                   </h2>
                   <p className="text-sm text-ink-secondary">
                     Clear your filters or switch to All to see upcoming and
@@ -279,12 +357,25 @@ export function HomePage() {
                 ) : null}
               </>
             )}
+
+            <footer className="mt-auto pt-3 pb-1 text-center font-allo-friendly text-xs text-ink-muted">
+              Developed by{' '}
+              <a
+                href="https://kennethbulaga.co/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
+              >
+                <span>Kenneth Bulaga</span>
+                <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
+              </a>
+            </footer>
           </main>
         </div>
 
         {/* Right pane (MapLibre Map — lazy-loaded on mobile when view === 'map', always rendered on lg:) */}
         <section
-          aria-label="Metro Davao Map"
+          aria-label="Davao Map"
           className={
             view === 'map'
               ? 'relative flex h-[calc(100dvh-72px)] flex-col lg:h-full lg:min-h-0'
@@ -321,7 +412,7 @@ export function HomePage() {
               <Suspense
                 fallback={
                   <div className="flex h-full items-center justify-center bg-subtle font-allo-round text-sm font-extrabold text-ink-secondary">
-                    Loading Metro Davao map…
+                    Loading Davao map…
                   </div>
                 }
               >

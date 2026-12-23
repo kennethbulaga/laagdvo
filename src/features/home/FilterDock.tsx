@@ -1,3 +1,5 @@
+import type { RefObject } from 'react';
+import { ArrowCounterClockwise, MagnifyingGlass, X } from '@phosphor-icons/react';
 import {
   CategoryMedallion,
   Select,
@@ -22,10 +24,16 @@ export interface FilterDockProps {
   when: WhenFilter;
   area: EventArea | 'all';
   category: EventCategory | 'all';
+  searchQuery: string;
   count: number;
+  totalCount: number;
+  hasActiveFilters: boolean;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
   onWhenChange: (when: WhenFilter) => void;
   onAreaChange: (area: EventArea | 'all') => void;
   onCategoryChange: (category: EventCategory | 'all') => void;
+  onSearchChange: (query: string) => void;
+  onResetFilters: () => void;
 }
 
 const ALL_AREAS = EventAreaSchema.options;
@@ -35,18 +43,26 @@ export function FilterDock({
   when,
   area,
   category,
+  searchQuery,
   count,
+  totalCount,
+  hasActiveFilters,
+  searchInputRef,
   onWhenChange,
   onAreaChange,
   onCategoryChange,
+  onSearchChange,
+  onResetFilters,
 }: FilterDockProps) {
+  const showFraction = hasActiveFilters && totalCount > 0 && count !== totalCount;
+
   return (
     <section
       aria-label="Filter Davao events"
-      className="border-b-2 border-border-chunky bg-subtle px-4 py-3.5 flex flex-col gap-3"
+      className="border-b-2 border-border-chunky bg-canvas px-4 py-3.5 flex flex-col gap-3"
     >
-      {/* Time Pills: edge-bleed horizontal scroll + fade on mobile, balanced wrap on sm+/desktop */}
-      <div className="-mx-4 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap-balance">
+      {/* Time Pills: edge-bleed horizontal scroll on mobile, single crisp row on desktop */}
+      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap lg:flex-nowrap">
         {WHEN_FILTERS.map((item) => {
           const active = when === item.value;
           return (
@@ -56,8 +72,8 @@ export function FilterDock({
               aria-pressed={active}
               onClick={() => onWhenChange(item.value)}
               className={cn(
-                'inline-flex shrink-0 cursor-pointer items-center justify-center min-h-10 rounded-full border-2 px-3.5 py-1.5',
-                'font-allo-round text-sm font-extrabold whitespace-nowrap',
+                'inline-flex shrink-0 cursor-pointer items-center justify-center min-h-10 rounded-full border-2 px-3.5 py-1.5 lg:px-3',
+                'font-allo-round text-sm lg:text-[13px] font-extrabold whitespace-nowrap',
                 'transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)]',
                 'active:translate-y-[2px] motion-reduce:transition-none motion-reduce:active:translate-y-0',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-1',
@@ -72,19 +88,52 @@ export function FilterDock({
         })}
       </div>
 
-      {/* Area Dropdown (shadcn Select) + Count */}
-      <div className="flex items-center justify-between gap-2.5">
+      {/* Quick search input (client-side filter, '/' shortcut on desktop) */}
+      <div className="relative flex items-center">
+        <MagnifyingGlass
+          size={16}
+          weight="bold"
+          aria-hidden="true"
+          className="pointer-events-none absolute left-3.5 text-ink-muted"
+        />
+        <input
+          ref={searchInputRef}
+          type="search"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Search events or venues…"
+          aria-label="Search Davao events or venues"
+          className="w-full min-h-11 rounded-2xl border-2 border-border-chunky bg-canvas pl-9 pr-10 text-sm font-medium text-ink shadow-[0_3px_0_var(--color-border-chunky)] placeholder:text-ink-muted transition-[border-color,box-shadow] duration-120 ease-[var(--ease-tactile)] focus:border-gulf focus:shadow-[0_3px_0_var(--color-gulf)] focus:outline-none [&::-webkit-search-cancel-button]:hidden"
+        />
+        {searchQuery ? (
+          <button
+            type="button"
+            onClick={() => onSearchChange('')}
+            aria-label="Clear search"
+            className="absolute right-2 inline-flex size-7 cursor-pointer items-center justify-center rounded-full text-ink-secondary hover:bg-muted-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+          >
+            <X size={14} weight="bold" aria-hidden="true" />
+          </button>
+        ) : (
+          <kbd className="pointer-events-none absolute right-3 hidden items-center rounded-md border border-border-chunky bg-canvas px-1.5 py-0.5 font-allo-crisp text-[11px] font-bold text-ink-muted lg:inline-flex">
+            /
+          </kbd>
+        )}
+      </div>
+
+      {/* Area Dropdown (shadcn Select) + Count + Inline Reset */}
+      <div className="flex items-center justify-between gap-2">
         <div className="flex-1 min-w-0">
           <Select
             value={area}
             onValueChange={(value) => onAreaChange(value as EventArea | 'all')}
           >
-            <SelectTrigger aria-label="Filter by Metro Davao Area">
-              <SelectValue placeholder="All Metro Davao" />
+            <SelectTrigger aria-label="Filter by Davao Area">
+              <SelectValue placeholder="All Davao" />
             </SelectTrigger>
             <SelectContent>
               <SelectGroup>
-                <SelectItem value="all">All Metro Davao</SelectItem>
+                <SelectItem value="all">All Davao</SelectItem>
                 {ALL_AREAS.map((slug) => (
                   <SelectItem key={slug} value={slug}>
                     {EVENT_AREA_LABELS[slug]}
@@ -95,9 +144,23 @@ export function FilterDock({
           </Select>
         </div>
 
-        <span className="shrink-0 min-w-[5rem] text-right px-1 font-allo-round text-sm font-extrabold text-ink-secondary tabular-nums">
-          {count} {count === 1 ? 'event' : 'events'}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="text-right px-1 font-allo-round text-sm font-extrabold text-ink-secondary tabular-nums whitespace-nowrap">
+            {showFraction
+              ? `${count} of ${totalCount}`
+              : `${count} ${count === 1 ? 'event' : 'events'}`}
+          </span>
+          {hasActiveFilters ? (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border-2 border-border-chunky bg-canvas px-2.5 font-allo-round text-xs font-extrabold text-ink shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+            >
+              <ArrowCounterClockwise size={13} weight="bold" aria-hidden="true" />
+              <span>Reset</span>
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* 6 Category Medallions: edge-bleed padding prevents active ring clipping on Market */}
@@ -123,8 +186,9 @@ export function FilterDock({
                 size="md"
                 className={cn(
                   'transition-transform duration-120 ease-[var(--ease-tactile)]',
-                  'group-active:translate-y-[2px] motion-reduce:transition-none motion-reduce:group-active:translate-y-0',
-                  active && 'ring-3 ring-ink-deep ring-offset-2 ring-offset-subtle',
+                  '[@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-0.5',
+                  'group-active:translate-y-[2px] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-active:translate-y-0',
+                  active && 'medallion-pop ring-3 ring-ink-deep ring-offset-2 ring-offset-canvas',
                 )}
               />
               <span className="font-allo-round text-[11px] font-extrabold text-ink">

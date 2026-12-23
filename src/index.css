@@ -210,6 +210,40 @@
   animation: choreo-badge-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
+@keyframes medallion-select-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.medallion-pop {
+  animation: medallion-select-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes spark-burst {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--spark-x, 0px), var(--spark-y, 0px)) scale(0.8);
+  }
+}
+
+.spark-dot {
+  animation: spark-burst 520ms cubic-bezier(0.23, 1, 0.32, 1) 80ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   dialog.poster-dialog {
     transform: none;
@@ -225,6 +259,10 @@
   .choreo-item,
   .choreo-pop {
     animation: choreo-fade 160ms ease-out 0ms both;
+  }
+  .medallion-pop,
+  .spark-dot {
+    animation: none;
   }
 }
 
@@ -313,4 +351,12 @@
   &::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* Keep root scrollbar intact when Radix Select/Dialog locks scroll (prevents right-side white strip & layout shift) */
+html body[data-scroll-locked] {
+  overflow: visible !important;
+  margin-right: 0 !important;
+  padding-right: 0 !important;
+  --removed-body-scroll-bar-size: 0px !important;
 }

@@ -34,6 +34,7 @@ export function EventListCard({
   return (
     <Link
       to={`/events/${event.slug}`}
+      data-event-id={event.id}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
       className="block rounded-[20px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-2"
@@ -42,7 +43,7 @@ export function EventListCard({
         interactive
         className={cn(
           'flex items-start gap-3.5 p-3.5 overflow-visible',
-          selected && 'border-ink-deep shadow-[0_4px_0_var(--color-ink-deep)]',
+          selected && 'border-brand-deep shadow-[0_4px_0_var(--color-brand-deep)]',
         )}
       >
         <div className="relative shrink-0">

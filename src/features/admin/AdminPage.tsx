@@ -43,6 +43,7 @@ import {
   type EventStatus,
 } from '@/lib/events-schema';
 import { formatEventSchedule } from '@/lib/manila-time';
+import { usePageMeta } from '@/lib/seo';
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 
 const AdminPinPickerModal = lazy(() => import('./AdminPinPickerModal'));
@@ -52,6 +53,11 @@ function isSocialLink(url: string): boolean {
 }
 
 export function AdminPage() {
+  usePageMeta({
+    title: 'Admin Queue | LaagDVO',
+    description: 'Review pending event submissions for LaagDVO.',
+    robots: 'noindex, nofollow',
+  });
   const [events, setEvents] = useState<EventRecord[]>([]);
   const [statusTab, setStatusTab] = useState<EventStatus>('pending');
   const [loading, setLoading] = useState(true);
@@ -193,7 +199,7 @@ export function AdminPage() {
       return;
     }
     if (lat < 6.95 || lat > 7.4 || lng < 125.25 || lng > 125.85) {
-      toast.error('Coordinates are outside Metro Davao bounds.');
+      toast.error('Coordinates are outside Davao bounds.');
       return;
     }
 
@@ -217,18 +223,18 @@ export function AdminPage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-subtle">
-      <header className="sticky top-0 z-20 border-b-4 border-brand bg-brand-deep px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
+      <header className="sticky top-0 z-20 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))]">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Link
               to="/"
               aria-label="Back to events"
-              className="inline-flex size-10 items-center justify-center rounded-xl border-2 border-brand-deep border-b-4 bg-canvas text-ink"
+              className="inline-flex size-10 items-center justify-center rounded-xl border-2 border-border-chunky border-b-4 bg-canvas text-ink"
             >
               <ArrowLeft size={18} weight="bold" aria-hidden="true" />
             </Link>
             <BrandMascot size="sm" />
-            <h1 className="font-allo-round text-lg font-black text-white">
+            <h1 className="font-allo-round text-lg font-black text-ink">
               Admin Queue
             </h1>
           </div>
@@ -388,8 +394,8 @@ function AdminEventRow({
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <CategoryChip category={event.category} />
-            {!event.is_metro_davao ? (
-              <StickerBadge variant="danger">Not Metro Davao</StickerBadge>
+            {!event.is_davao ? (
+              <StickerBadge variant="danger">Outside Davao</StickerBadge>
             ) : null}
             {missingPin ? (
               <StickerBadge variant="danger">Missing Pin</StickerBadge>

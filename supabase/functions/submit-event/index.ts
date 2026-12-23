@@ -247,7 +247,7 @@ Deno.serve(async (req) => {
       entry_fee: input.entry_fee,
       poster_url: posterUrl,
       source_url: input.source_url,
-      is_metro_davao: true,
+      is_davao: true,
       status: 'pending',
     })
     .select('slug')

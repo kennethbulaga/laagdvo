@@ -9,6 +9,7 @@ import {
 import { Link } from 'react-router';
 import {
   ArrowLeft,
+  ArrowUpRight,
   CheckCircle,
   CloudArrowUp,
   MapPin,
@@ -26,12 +27,13 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-  StickerBadge,
   TactileCard,
   Textarea,
+  buttonVariants,
 } from '@/components/ui';
 import { submitEventForReview } from '@/lib/events-api';
 import { compressPosterToWebP } from '@/lib/poster-compress';
+import { usePageMeta } from '@/lib/seo';
 import {
   TurnstileWidget,
   isTurnstileConfigured,
@@ -57,6 +59,11 @@ function defaultManilaDateTime(offsetDays: number, hour: string): string {
 }
 
 export function SubmitPage() {
+  usePageMeta({
+    title: 'Submit an Event | LaagDVO',
+    description:
+      'Send a Davao City or Samal event to LaagDVO with a poster and link to the original post. Submissions go to moderation before publishing.',
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [posterPreview, setPosterPreview] = useState<string | null>(null);
@@ -186,20 +193,19 @@ export function SubmitPage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas lg:bg-subtle">
-      {/* Color-blocked Mt. Apo Green Header matching Stitch SubmitEvent */}
-      <header className="sticky top-0 z-20 border-b-4 border-brand bg-brand-deep px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-6">
+      <header className="sticky top-0 z-20 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-6">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-3 lg:max-w-5xl">
           <Link
             to="/"
             aria-label="Back to events"
-            className="inline-flex size-11 items-center justify-center rounded-2xl border-2 border-brand-deep bg-canvas text-ink shadow-[0_3px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className={buttonVariants({ variant: 'secondary', size: 'icon' })}
           >
             <ArrowLeft size={20} weight="bold" aria-hidden="true" />
           </Link>
 
           <div className="flex items-center gap-2">
             <BrandMascot size="sm" />
-            <h1 className="font-allo-round text-lg font-black text-white">
+            <h1 className="font-allo-round text-lg font-black text-ink">
               Submit Event
             </h1>
           </div>
@@ -214,9 +220,31 @@ export function SubmitPage() {
             padding="lg"
             className="mx-auto flex w-full max-w-md flex-col items-center gap-4 text-center"
           >
-            <span className="choreo-pop inline-flex size-14 items-center justify-center rounded-2xl border-2 border-brand-deep shadow-[0_4px_0_var(--color-brand-deep)] bg-brand text-ink-deep">
-              <CheckCircle size={32} weight="duotone" aria-hidden="true" />
-            </span>
+            <div className="relative inline-flex items-center justify-center">
+              <span
+                aria-hidden="true"
+                className="spark-dot pointer-events-none absolute size-2.5 rounded-full bg-gold"
+                style={{ '--spark-x': '-34px', '--spark-y': '-24px' } as CSSProperties}
+              />
+              <span
+                aria-hidden="true"
+                className="spark-dot pointer-events-none absolute size-2 rounded-full bg-brand"
+                style={{ '--spark-x': '36px', '--spark-y': '-20px' } as CSSProperties}
+              />
+              <span
+                aria-hidden="true"
+                className="spark-dot pointer-events-none absolute size-2 rounded-full bg-gulf"
+                style={{ '--spark-x': '-30px', '--spark-y': '26px' } as CSSProperties}
+              />
+              <span
+                aria-hidden="true"
+                className="spark-dot pointer-events-none absolute size-2.5 rounded-full bg-gold"
+                style={{ '--spark-x': '32px', '--spark-y': '24px' } as CSSProperties}
+              />
+              <span className="choreo-pop inline-flex size-14 items-center justify-center rounded-2xl border-2 border-brand-deep shadow-[0_4px_0_var(--color-brand-deep)] bg-brand text-ink-deep">
+                <CheckCircle size={32} weight="duotone" aria-hidden="true" />
+              </span>
+            </div>
             <div
               className="choreo-item flex flex-col gap-1"
               style={
@@ -275,51 +303,56 @@ export function SubmitPage() {
                 className="sr-only"
                 aria-label="Upload event poster"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setDragging(true);
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-                className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed p-6 text-center transition-colors lg:min-h-[340px] ${
-                  dragging
-                    ? 'border-gulf bg-gulf-pale'
-                    : 'border-brand-deep bg-brand-pale'
-                }`}
-              >
-                {posterPreview ? (
-                  <div className="flex w-full flex-col items-center gap-2">
-                    <img
-                      src={posterPreview}
-                      alt="Uploaded event poster preview"
-                      className="max-h-64 rounded-2xl border-2 border-border-chunky bg-ink-deep object-contain"
-                    />
-                    <span className="font-allo-crisp text-xs font-bold text-brand-deep">
-                      {posterMeta} · Tap to replace
-                    </span>
-                  </div>
-                ) : (
-                  <>
-                    <span className="inline-flex size-12 items-center justify-center rounded-full border-2 border-gold-deep border-b-4 bg-gold text-ink-deep">
-                      <CloudArrowUp
-                        size={26}
-                        weight="duotone"
-                        aria-hidden="true"
+              <div className="rounded-[20px] border-2 border-border-chunky bg-canvas p-3 shadow-[0_4px_0_var(--color-border-chunky)]">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={onDrop}
+                  className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-6 text-center transition-colors lg:min-h-[320px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf ${
+                    dragging
+                      ? 'border-gulf bg-gulf-pale'
+                      : 'border-brand-deep/70 bg-brand-pale/60 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-pale'
+                  }`}
+                >
+                  {posterPreview ? (
+                    <div className="flex w-full flex-col items-center gap-2">
+                      <img
+                        src={posterPreview}
+                        alt="Uploaded event poster preview"
+                        className="max-h-64 rounded-2xl border-2 border-border-chunky bg-ink-deep object-contain"
                       />
-                    </span>
-                    <span className="font-allo-round text-base font-extrabold text-ink">
-                      Upload Event Poster
-                    </span>
-                    <span className="font-allo-friendly text-sm text-ink-secondary">
-                      Drop a JPG, PNG, or WebP poster. Images compress to WebP in
-                      your browser.
-                    </span>
-                  </>
-                )}
-              </button>
+                      <span className="font-allo-crisp text-xs font-bold text-brand-deep">
+                        {posterMeta} · Tap to replace
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="inline-flex size-12 items-center justify-center rounded-2xl border-2 border-gold-deep bg-gold text-ink-deep shadow-[0_3px_0_var(--color-gold-deep)]">
+                        <CloudArrowUp
+                          size={26}
+                          weight="duotone"
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <span className="font-allo-round text-base font-extrabold text-ink">
+                        Upload Event Poster
+                      </span>
+                      <span className="font-allo-friendly text-sm text-ink-secondary">
+                        Drop a JPG, PNG, or WebP poster. Compresses to WebP in
+                        your browser.
+                      </span>
+                      <span className="mt-1 inline-flex items-center rounded-xl border-2 border-border-chunky bg-canvas px-3.5 py-1.5 font-allo-round text-xs font-extrabold text-ink shadow-[0_2px_0_var(--color-border-chunky)]">
+                        Choose poster
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
               <p className="hidden font-allo-friendly text-xs text-ink-secondary lg:block">
                 Square (1:1) and portrait (4:5) posters display without cropping
                 on event pages.
@@ -376,9 +409,6 @@ export function SubmitPage() {
                     Event Details
                   </span>
                 </div>
-                <StickerBadge variant="gold" tilt="left">
-                  Editable
-                </StickerBadge>
               </div>
 
               <label className="flex flex-col gap-1">
@@ -420,13 +450,13 @@ export function SubmitPage() {
 
                 <div className="flex flex-col gap-1">
                   <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
-                    Metro Davao Area
+                    Davao Area
                   </span>
                   <Select
                     value={area}
                     onValueChange={(v) => setArea(v as EventArea)}
                   >
-                    <SelectTrigger aria-label="Metro Davao Area" className="min-h-12">
+                    <SelectTrigger aria-label="Davao Area" className="min-h-12">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -548,6 +578,19 @@ export function SubmitPage() {
             </div>
           </form>
         )}
+
+        <footer className="mt-auto pt-4 text-center font-allo-friendly text-xs text-ink-muted">
+          Developed by{' '}
+          <a
+            href="https://kennethbulaga.co/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
+          >
+            <span>Kenneth Bulaga</span>
+            <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
+          </a>
+        </footer>
       </main>
     </div>
   );

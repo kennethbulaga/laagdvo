@@ -50,13 +50,19 @@ export function EventPoster({
   return (
     <div
       className={cn(
-        'flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center select-none',
+        'relative flex h-full w-full items-center justify-center overflow-hidden p-2 text-center select-none',
         CATEGORY_ART_BG[category],
         className,
       )}
       aria-label={`${title} placeholder poster`}
     >
-      <Icon size={iconSize} weight="duotone" aria-hidden="true" />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-[0.14] [background-image:radial-gradient(currentColor_1.5px,transparent_1.5px)] [background-size:12px_12px]"
+      />
+      <span className="relative inline-flex items-center justify-center rounded-2xl border-2 border-current/15 bg-canvas/85 p-2.5 shadow-[0_2px_0_rgb(0_0_0/0.06)]">
+        <Icon size={iconSize} weight="duotone" aria-hidden="true" />
+      </span>
     </div>
   );
 }

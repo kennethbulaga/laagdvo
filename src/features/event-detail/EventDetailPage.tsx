@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import {
   ArrowLeft,
   ArrowSquareOut,
+  ArrowUpRight,
   CalendarBlank,
   MagnifyingGlassPlus,
   MapPin,
@@ -14,11 +15,13 @@ import {
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import {
+  BrandMascot,
   Button,
   CategoryChip,
   EventPoster,
   StickerBadge,
   TactileCard,
+  buttonVariants,
 } from '@/components/ui';
 import { fetchEventBySlug } from '@/lib/events-api';
 import { EVENT_AREA_LABELS, type EventRecord } from '@/lib/events-schema';
@@ -28,6 +31,7 @@ import {
   isEventOngoingNow,
   isFreeEntry,
 } from '@/lib/manila-time';
+import { usePageMeta } from '@/lib/seo';
 
 function buildGoogleMapsHref(event: EventRecord): string {
   if (event.lat !== null && event.lng !== null) {
@@ -46,6 +50,16 @@ export function EventDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const zoomDialogRef = useRef<HTMLDialogElement | null>(null);
+
+  usePageMeta({
+    title: event ? `${event.title} | LaagDVO` : 'Event Details | LaagDVO',
+    description: event
+      ? `${event.title} at ${event.venue_name}, ${EVENT_AREA_LABELS[event.area]} (${formatEventSchedule(event)}). ${event.description}`.slice(
+          0,
+          160,
+        )
+      : 'Event schedule, venue map pin, and original post link on LaagDVO.',
+  });
 
   useEffect(() => {
     if (!slug) return;
@@ -137,14 +151,20 @@ export function EventDetailPage() {
           <Link
             to="/"
             aria-label="Back to events"
-            className="inline-flex size-11 items-center justify-center rounded-2xl border-2 border-border-chunky bg-canvas text-ink shadow-[0_3px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-border-chunky)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+            className={buttonVariants({ variant: 'secondary', size: 'icon' })}
           >
             <ArrowLeft size={20} weight="bold" aria-hidden="true" />
           </Link>
 
-          <span className="font-allo-round text-base font-extrabold text-ink">
-            Event Details
-          </span>
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+          >
+            <BrandMascot size="sm" />
+            <span className="font-allo-round text-base font-black text-ink">
+              LaagDVO
+            </span>
+          </Link>
 
           <Button
             variant="secondary"
@@ -372,7 +392,11 @@ export function EventDetailPage() {
                     href={buildGoogleMapsHref(event)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border-2 border-brand-deep bg-brand px-5 font-allo-round text-base font-extrabold text-ink-deep shadow-[0_4px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-light active:translate-y-[3px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+                    className={buttonVariants({
+                      variant: 'primary',
+                      size: 'lg',
+                      fullWidth: true,
+                    })}
                   >
                     <NavigationArrow size={20} weight="bold" aria-hidden="true" />
                     <span>Open in Google Maps</span>
@@ -382,7 +406,11 @@ export function EventDetailPage() {
                     href={event.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border-2 border-border-chunky bg-canvas px-5 font-allo-round text-base font-extrabold text-ink shadow-[0_3px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-border-chunky)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+                    className={buttonVariants({
+                      variant: 'secondary',
+                      size: 'lg',
+                      fullWidth: true,
+                    })}
                   >
                     <ArrowSquareOut size={20} weight="bold" aria-hidden="true" />
                     <span>View Source Post</span>
@@ -392,6 +420,19 @@ export function EventDetailPage() {
             </div>
           </div>
         )}
+
+        <footer className="mt-auto pt-6 text-center font-allo-friendly text-xs text-ink-muted">
+          Developed by{' '}
+          <a
+            href="https://kennethbulaga.co/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
+          >
+            <span>Kenneth Bulaga</span>
+            <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
+          </a>
+        </footer>
       </main>
 
       {/* Native Top-Layer Poster Zoom Dialog with light-dismiss (closedby="any") */}
