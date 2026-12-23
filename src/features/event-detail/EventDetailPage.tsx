@@ -116,7 +116,7 @@ export function EventDetailPage() {
     try {
       if (navigator.share) {
         await navigator.share({
-          title: `${event.title} — LaagDVO`,
+          title: `${event.title} | LaagDVO`,
           text: `${event.title} at ${event.venue_name} (${formatEventSchedule(event)})`,
           url,
         });
@@ -174,11 +174,10 @@ export function EventDetailPage() {
               {error ? 'Could not load this event' : 'Event not found'}
             </h1>
             <p className="text-sm text-ink-secondary">
-              {error ??
-                'This Davao happening may have already ended or moved.'}
+              {error ?? 'It may have ended or been removed.'}
             </p>
             <Link to="/">
-              <Button variant="primary">Browse Metro Davao Events</Button>
+              <Button variant="primary">Back to Davao events</Button>
             </Link>
           </TactileCard>
         ) : (
@@ -386,7 +385,7 @@ export function EventDetailPage() {
                     className="inline-flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border-2 border-border-chunky bg-canvas px-5 font-allo-round text-base font-extrabold text-ink shadow-[0_3px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-border-chunky)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
                   >
                     <ArrowSquareOut size={20} weight="bold" aria-hidden="true" />
-                    <span>Original FB/IG Post</span>
+                    <span>View Source Post</span>
                   </a>
                 </div>
               </div>

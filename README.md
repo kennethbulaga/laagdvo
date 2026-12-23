@@ -1,54 +1,55 @@
 # LaagDVO
 
-**What's happening in Metro Davao today and this weekend—in under 10 seconds.**
+Find weekend markets, food fairs, gigs, runs, and recurring local events in Metro Davao without creating an account.
 
-LaagDVO is a fast, zero-login mobile-first web app for discovering pop-up markets, food fairs, live gigs, fun runs, festivals, and recurring local staples across Metro Davao (Davao City + Samal).
+LaagDVO is a mobile-first web app for Davao City and Samal (IGaCoS). Events hide automatically once their end time passes in Philippine time, while recurring weekly staples keep the schedule active between major festivals.
 
-## Features
+## What it does
 
-- **List-first on mobile, split view on desktop:** Filter by time (`All`, `Today`, `This Weekend`, `Ongoing`, `Recurring`), Metro Davao area, and 6 color-coded categories—synced to URL query parameters.
-- **Interactive Metro Davao Map:** Lazy-loaded MapLibre GL v6 + OpenFreeMap vector tiles locked to Metro Davao bounds, with chunky category pins, finger-tracked mobile preview drawers (Vaul), and automatic WebGL2 fallback.
-- **Asia/Manila Timezone & Auto-Expiry:** Interval-overlap scheduling and `recurrence_days` computed strictly in `UTC+8`, with urgency cues (`LAST DAY!`, `ENDS IN XD`, `UNTIL ...`) and automatic expiry after `end_at`.
-- **Shareable Event Pages (`/events/:slug`):** Uncropped poster display with native `<dialog>` zoom lightbox, schedule/venue/fee breakdown, Google Maps directions, original FB/IG link, and Web Share.
-- **Zero-Friction Submission (`/submit`):** Drag-and-drop poster upload with in-browser WebP compression (`<=1200px`), curated Metro Davao venue auto-pinning (`davao-venues.json`), Google Maps URL coordinate parsing, and Cloudflare Turnstile anti-spam via Supabase Edge Function (`submit-event`).
-- **Moderation Queue (`/admin`):** Admin-only curation (`app_metadata.role = 'admin'`) with triage flags, known-venue/Maps/click-to-pin map picker, poster replacement, and automatic Storage cleanup on reject.
+On mobile, the home screen opens in a list view with filters for time (`All`, `Today`, `This Weekend`, `Ongoing`, `Recurring`), Metro Davao area, and six event categories. Switching to the map loads MapLibre GL v6 with OpenFreeMap vector tiles locked to Metro Davao bounds, category pins, a swipeable preview drawer (Vaul), and a fallback notice if the browser lacks WebGL2. On desktop, the list and map sit side by side. Filter state stays in the URL so filtered views can be shared.
 
-## Tech Stack
+Each event has its own page at `/events/:slug` with an uncropped poster, a full-screen zoom modal (`<dialog>`), schedule and expiry details in `Asia/Manila` (`UTC+8`), a Google Maps link, a link to the original post, and Web Share support.
 
-- **Frontend:** Vite 8 + React 19 + strict TypeScript + React Router v8 + Tailwind CSS v4 + shadcn/ui + Vaul + Sonner + Zod v4
-- **Typography & Icons:** Self-hosted [Allo Variable](https://allo.joshpuckett.me/) (`allo-font`) + `@phosphor-icons/react`
-- **Maps:** MapLibre GL JS v6 + [OpenFreeMap](https://openfreemap.org/) (`liberty` vector tiles, zero API key)
-- **Backend:** Supabase (PostgreSQL + RLS, Storage `posters` bucket, Auth, Deno Edge Function `submit-event`) + Cloudflare Turnstile
+Organizers can send an event at `/submit` with a poster image, a link to the original post, and an optional Google Maps link. Posters compress to WebP (`<=1200px`) in the browser before upload. Venue names match against a static list of 30 Metro Davao venues in `src/data/davao-venues.json`, and full Google Maps URLs are parsed for exact coordinates. Submissions go through a Cloudflare Turnstile check and a Supabase Edge Function (`submit-event`) that blocks duplicate links and saves every new entry as `pending`.
 
-## Local Development
+Moderators review pending submissions at `/admin` using an account with `app_metadata.role = 'admin'`. The queue flags out-of-area posts, missing pins, and non-social links, and includes a known-venue selector, coordinate paste, a click-to-pin map modal, and a poster replacement upload. Rejecting an event deletes its uploaded poster from Supabase Storage.
+
+## Stack
+
+- React 19, TypeScript, Vite 8, React Router v8, Tailwind CSS v4, shadcn/ui, Vaul, Sonner, Zod v4
+- Self-hosted [Allo Variable](https://allo.joshpuckett.me/) (`allo-font`) and `@phosphor-icons/react`
+- MapLibre GL JS v6 with [OpenFreeMap](https://openfreemap.org/) (`liberty` style, no API key required)
+- Supabase (PostgreSQL with RLS, `posters` Storage bucket, Auth, Deno Edge Function `submit-event`) and Cloudflare Turnstile
+
+## Local setup
 
 ```bash
 pnpm install
 pnpm dev
 ```
 
-LaagDVO runs immediately in **local demo mode** using curated Metro Davao seed data (`sessionStorage`) when Supabase env vars are not set—so you can preview `/`, `/events/:slug`, `/submit`, and `/admin` out of the box.
+Without Supabase credentials in `.env`, the app runs in sample mode using local Metro Davao data stored in `sessionStorage`. You can test `/`, `/events/:slug`, `/submit`, and `/admin` right away.
 
-### Connecting Supabase
+### Connect Supabase
 
-1. Copy `.env.example` to `.env` and set your public keys:
+1. Copy `.env.example` to `.env` and fill in your Supabase URL, publishable key, and Turnstile site key:
    ```bash
    cp .env.example .env
    ```
-2. Run the SQL migration and optional seed data in your Supabase project:
+2. Apply the SQL schema and optional sample events in your Supabase project:
    - `supabase/migrations/20261223000001_init_events.sql`
    - `supabase/seed.sql`
-3. Set `app_metadata.role = 'admin'` on your admin account in Supabase Auth.
-4. Set `TURNSTILE_SECRET_KEY` (and `SUPABASE_SECRET_KEY`) in Supabase Edge Function secrets, then deploy:
+3. Grant admin access to your Supabase Auth user by setting `app_metadata.role = 'admin'`.
+4. Add `TURNSTILE_SECRET_KEY` (and `SUPABASE_SECRET_KEY` if not already set) to your Supabase Edge Function secrets, then deploy:
    ```bash
    supabase functions deploy submit-event
    ```
 
 ## Scripts
 
-- `pnpm dev` — start Vite dev server
-- `pnpm typecheck` — strict TypeScript check (`tsc -b --noEmit`)
-- `pnpm build` — typecheck and production build
+- `pnpm dev`: start the Vite dev server
+- `pnpm typecheck`: run strict TypeScript checks (`tsc -b --noEmit`)
+- `pnpm build`: run typecheck and build for production
 
 ## License
 

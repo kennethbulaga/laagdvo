@@ -43,7 +43,7 @@ values
   (
     'roxas-night-market-staple',
     'Roxas Night Market',
-    'Davao City''s iconic nightly street food strip, ukay-ukay stalls, and sidewalk massage along Roxas Avenue.',
+    'Nightly street food strip, ukay-ukay stalls, and sidewalk massage along Roxas Avenue.',
     'food',
     'downtown-poblacion',
     'Roxas Night Market',
@@ -62,7 +62,7 @@ values
   (
     'davao-coastal-road-car-free-sunday',
     'Davao Coastal Road Car-Free Sunday',
-    'Weekly sunrise run, cycling, and brisk walking along the scenic Davao Coastal Road with zero vehicle traffic.',
+    'Weekly sunrise run, cycling, and brisk walking along Davao Coastal Road with vehicle traffic closed.',
     'sports',
     'coastal-road',
     'Davao Coastal Road (Tulip Drive Esplanade)',
@@ -81,7 +81,7 @@ values
   (
     'pasko-fiesta-fair-rizal-park-2026',
     'Pasko Fiesta Fair at Rizal Park',
-    'Davao City''s annual holiday night fair featuring local food stalls, parol light displays, live acoustic sets, and artisan booths behind Rizal Park.',
+    'Holiday night fair behind Rizal Park with local food stalls, parol light displays, live acoustic sets, and craft booths.',
     'festival',
     'downtown-poblacion',
     'Rizal Park / San Pedro Square',
@@ -119,7 +119,7 @@ values
   (
     'three-yards-weekend-pop-up-matina',
     'Three Yards Weekend Pop-Up',
-    'Curated weekend flea market, specialty coffee booths, vintage finds, and local eats at Three Yards along Tulip Drive.',
+    'Weekend flea market with specialty coffee booths, vintage clothes, and local food at Three Yards along Tulip Drive.',
     'market',
     'matina-talomo',
     'Three Yards (Tulip Drive)',
@@ -138,7 +138,7 @@ values
   (
     'kahi-weekend-market-damosa',
     'Kahi Weekend Market',
-    'Community weekend market at Damosa Land featuring Davao cacao, craft pastries, plants, and independent local brands.',
+    'Weekend market at Damosa Land with Davao cacao, pastries, plants, and independent local brands.',
     'community',
     'bajada-lanang',
     'Damosa Complex / Kahi Estates',
@@ -195,7 +195,7 @@ values
   (
     'boyce-avenue-live-smx-davao-2027',
     'Boyce Avenue Live in Davao',
-    'Full-band concert stop at SMX Convention Center Davao featuring acoustic hits and crowd favorites.',
+    'Full-band concert at SMX Convention Center Davao with acoustic hits and crowd favorites.',
     'music',
     'bajada-lanang',
     'SMX Convention Center Davao (SM Lanang)',

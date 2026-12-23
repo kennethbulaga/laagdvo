@@ -278,9 +278,9 @@ export function AdminPage() {
           <>
             {!isSupabaseConfigured ? (
               <div className="rounded-2xl border-2 border-gold-deep bg-gold-pale px-4 py-2.5 text-xs font-bold text-ink-deep">
-                Supabase env vars are not connected yet — reviewing local demo
-                submissions in sessionStorage. Approving moves an event directly
-                onto the home list &amp; map.
+                Sample mode is active because Supabase env vars are not set yet.
+                Changes stay in this browser tab, and approving an event moves
+                it onto the home list and map.
               </div>
             ) : null}
 

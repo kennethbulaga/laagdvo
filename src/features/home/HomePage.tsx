@@ -161,10 +161,10 @@ export function HomePage() {
             {!isSupabaseConfigured ? (
               <Link
                 to="/admin"
-                title="Local demo data active — click to preview Admin Queue"
+                title="Using sample Davao data. Open the admin queue preview."
                 className="hidden sm:inline-flex min-h-9 items-center rounded-full border-2 border-ink-deep bg-gold-pale px-3 font-allo-stamp text-[11px] font-black uppercase text-ink-deep"
               >
-                Demo Data · Admin
+                Sample Data · Admin
               </Link>
             ) : null}
 
@@ -211,7 +211,7 @@ export function HomePage() {
                   className="mt-3"
                   onClick={() => window.location.reload()}
                 >
-                  Retry
+                  Reload events
                 </Button>
               </TactileCard>
             ) : loading ? (
@@ -230,15 +230,15 @@ export function HomePage() {
                 </span>
                 <div className="flex flex-col gap-1">
                   <h2 className="font-allo-round text-lg font-extrabold text-ink">
-                    No Davao events match these filters
+                    No matching events in Metro Davao
                   </h2>
                   <p className="text-sm text-ink-secondary">
-                    Try showing all upcoming happenings or switching to another
-                    area in Metro Davao.
+                    Clear your filters or switch to All to see upcoming and
+                    recurring events.
                   </p>
                 </div>
                 <Button variant="primary" size="md" onClick={clearFilters}>
-                  Show All Upcoming
+                  Show all events
                 </Button>
               </TactileCard>
             ) : (

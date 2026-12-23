@@ -228,12 +228,12 @@ export function SubmitPage() {
               }
             >
               <h2 className="font-allo-round text-xl font-black text-ink">
-                Submitted for Davao review!
+                Sent for review
               </h2>
               <p className="text-sm text-ink-secondary">
                 {submittedMode === 'demo'
-                  ? 'Saved to the local demo queue. Open /admin to approve it and see it live on the map.'
-                  : 'Our Davao curation team will verify the poster and pin before publishing.'}
+                  ? 'Saved to the local sample queue. Open /admin to approve it and see it on the map.'
+                  : 'A local moderator will check the poster and map pin before publishing.'}
               </p>
             </div>
             <div
@@ -314,14 +314,15 @@ export function SubmitPage() {
                       Upload Event Poster
                     </span>
                     <span className="font-allo-friendly text-sm text-ink-secondary">
-                      Drop a Davao poster (auto-compressed to WebP in browser)
+                      Drop a JPG, PNG, or WebP poster. Images compress to WebP in
+                      your browser.
                     </span>
                   </>
                 )}
               </button>
               <p className="hidden font-allo-friendly text-xs text-ink-secondary lg:block">
-                Tip: Square (1:1) or portrait (4:5) Facebook/Instagram posters
-                display uncropped on event detail pages.
+                Square (1:1) and portrait (4:5) posters display without cropping
+                on event pages.
               </p>
             </div>
 
@@ -486,9 +487,9 @@ export function SubmitPage() {
                 </label>
               </div>
               <p className="-mt-1.5 font-allo-friendly text-xs text-ink-secondary">
-                Listing stays live until the end date &amp; time, then
-                automatically disappears. For multi-day runs, enter the opening
-                &amp; closing dates.
+                Your listing stays up until this end date and time, then hides
+                automatically. For multi-day runs, enter the opening and closing
+                dates.
               </p>
 
               <label className="flex flex-col gap-1">
@@ -541,7 +542,7 @@ export function SubmitPage() {
                 </span>
               </Button>
               <p className="text-center font-allo-friendly text-xs text-ink-secondary">
-                Reviewed by our Davao team before going live.
+                Reviewed by a local moderator before going live.
               </p>
             </div>
             </div>

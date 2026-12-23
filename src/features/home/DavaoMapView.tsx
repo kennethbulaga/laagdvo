@@ -195,7 +195,7 @@ export default function DavaoMapView({
       onSelectRef.current(null);
     });
     map.on('error', () => {
-      setMapError('Map tiles could not load right now.');
+      setMapError('Map tiles could not load. Check your connection or switch to List view.');
     });
 
     const resizeObserver = new ResizeObserver(() => {

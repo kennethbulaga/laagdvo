@@ -32,7 +32,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'pasko-fiesta-fair-rizal-park-2026',
     title: 'Pasko Fiesta Fair at Rizal Park',
     description:
-      "Davao City's annual holiday night fair featuring local food stalls, parol light displays, live acoustic sets, and artisan booths behind Rizal Park.",
+      'Holiday night fair behind Rizal Park with local food stalls, parol light displays, live acoustic sets, and craft booths.',
     category: 'festival',
     area: 'downtown-poblacion',
     venue_name: 'Rizal Park / San Pedro Square',
@@ -55,7 +55,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'roxas-night-market-staple',
     title: 'Roxas Night Market',
     description:
-      "Davao City's iconic nightly street food strip, ukay-ukay stalls, and sidewalk massage along Roxas Avenue.",
+      'Nightly street food strip, ukay-ukay stalls, and sidewalk massage along Roxas Avenue.',
     category: 'food',
     area: 'downtown-poblacion',
     venue_name: 'Roxas Night Market',
@@ -78,7 +78,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'davao-coastal-road-car-free-sunday',
     title: 'Davao Coastal Road Car-Free Sunday',
     description:
-      'Weekly sunrise run, cycling, and brisk walking along the scenic Davao Coastal Road with zero vehicle traffic.',
+      'Weekly sunrise run, cycling, and brisk walking along Davao Coastal Road with vehicle traffic closed.',
     category: 'sports',
     area: 'coastal-road',
     venue_name: 'Davao Coastal Road (Tulip Drive Esplanade)',
@@ -101,7 +101,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'three-yards-weekend-pop-up-matina',
     title: 'Three Yards Weekend Pop-Up',
     description:
-      'Curated weekend flea market, specialty coffee booths, vintage finds, and local eats at Three Yards along Tulip Drive.',
+      'Weekend flea market with specialty coffee booths, vintage clothes, and local food at Three Yards along Tulip Drive.',
     category: 'market',
     area: 'matina-talomo',
     venue_name: 'Three Yards (Tulip Drive)',
@@ -147,7 +147,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'kahi-weekend-market-damosa',
     title: 'Kahi Weekend Market',
     description:
-      'Community weekend market at Damosa Land featuring Davao cacao, craft pastries, plants, and independent local brands.',
+      'Weekend market at Damosa Land with Davao cacao, pastries, plants, and independent local brands.',
     category: 'community',
     area: 'bajada-lanang',
     venue_name: 'Damosa Complex / Kahi Estates',
@@ -216,7 +216,7 @@ export const SEED_PUBLISHED_EVENTS: readonly EventRecord[] = [
     slug: 'boyce-avenue-live-smx-davao-2027',
     title: 'Boyce Avenue Live in Davao',
     description:
-      'Full-band concert stop at SMX Convention Center Davao featuring acoustic hits and crowd favorites.',
+      'Full-band concert at SMX Convention Center Davao with acoustic hits and crowd favorites.',
     category: 'music',
     area: 'bajada-lanang',
     venue_name: 'SMX Convention Center Davao (SM Lanang)',
