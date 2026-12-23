@@ -88,65 +88,83 @@ function hasWebGL2Support(): boolean {
   }
 }
 
-function createPinElement(event: EventRecord, isSelected: boolean): HTMLButtonElement {
+function createPinElement(event: EventRecord): {
+  root: HTMLButtonElement;
+  label: HTMLSpanElement;
+  circle: HTMLSpanElement;
+  shadow: HTMLSpanElement;
+} {
   const style = PIN_STYLE[event.category];
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.setAttribute('aria-label', `${event.title} at ${event.venue_name}`);
-  btn.setAttribute('aria-pressed', String(isSelected));
-  btn.className =
+  const root = document.createElement('button');
+  root.type = 'button';
+  root.setAttribute('aria-label', `${event.title} at ${event.venue_name}`);
+  root.className =
     'group relative flex flex-col items-center cursor-pointer focus-visible:outline-none';
-  // Explicit stacking ensures the selected pin & its label always paint above neighbors
-  btn.style.zIndex = isSelected ? '30' : '10';
 
-  btn.addEventListener('mouseenter', () => {
-    if (!isSelected) btn.style.zIndex = '25';
-  });
-  btn.addEventListener('mouseleave', () => {
-    if (!isSelected) btn.style.zIndex = '10';
-  });
-
-  if (isSelected) {
-    const label = document.createElement('span');
-    label.textContent = event.title;
-    label.className =
-      'pin-label-enter mb-1.5 max-w-[200px] truncate rounded-full border-2 border-[#2b2b2b] bg-white px-3 py-0.5 text-xs font-extrabold text-[#2b2b2b] shadow-[0_3px_0_#2b2b2b]';
-    btn.appendChild(label);
-  }
+  const label = document.createElement('span');
+  label.textContent = event.title;
+  label.className =
+    'pin-label-enter mb-1.5 hidden max-w-[270px] truncate rounded-full border-2 border-[#2b2b2b] bg-white px-3 py-0.5 text-xs font-extrabold text-[#2b2b2b] shadow-[0_3px_0_#2b2b2b]';
+  root.appendChild(label);
 
   const circle = document.createElement('span');
-  const size = isSelected ? 52 : 42;
-  circle.style.width = `${size}px`;
-  circle.style.height = `${size}px`;
+  circle.style.width = '42px';
+  circle.style.height = '42px';
   circle.style.backgroundColor = style.bg;
   circle.style.borderColor = style.border;
   circle.style.color = style.fg;
-  circle.style.boxShadow = isSelected
-    ? '0 0 0 4px #ffffff, 0 0 0 8px #ffc800'
-    : '0 0 0 3px #ffffff';
   circle.className =
-    'relative z-10 flex items-center justify-center rounded-full border-2 border-b-[5px] transition-transform duration-120';
-
-  circle.innerHTML = `<svg viewBox="0 0 24 24" width="${isSelected ? 24 : 20}" height="${isSelected ? 24 : 20}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${style.glyph}"/></svg>`;
-  btn.appendChild(circle);
+    'relative z-10 flex items-center justify-center rounded-full border-2 border-b-[5px] transition-[transform,box-shadow] duration-120 ease-[var(--ease-tactile)]';
+  circle.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${style.glyph}"/></svg>`;
+  root.appendChild(circle);
 
   // Cartographic ground contact shadow (maplibre-cartography) anchors pin to exact coordinate
   const shadow = document.createElement('span');
   shadow.setAttribute('aria-hidden', 'true');
-  shadow.style.width = isSelected ? '28px' : '22px';
+  shadow.style.width = '22px';
   shadow.style.height = '7px';
   shadow.style.marginTop = '-2px';
   shadow.style.borderRadius = '9999px';
-  shadow.style.background = 'radial-gradient(closest-side, rgb(20 20 20 / 0.38), transparent)';
-  btn.appendChild(shadow);
+  shadow.style.background =
+    'radial-gradient(closest-side, rgb(20 20 20 / 0.38), transparent)';
+  root.appendChild(shadow);
 
-  return btn;
+  return { root, label, circle, shadow };
+}
+
+function applyPinVisualState(
+  parts: {
+    root: HTMLButtonElement;
+    label: HTMLSpanElement;
+    circle: HTMLSpanElement;
+    shadow: HTMLSpanElement;
+  },
+  isSelected: boolean,
+  isHovered: boolean,
+): void {
+  const active = isSelected || isHovered;
+  parts.root.setAttribute('aria-pressed', String(isSelected));
+  parts.root.style.zIndex = isSelected ? '35' : isHovered ? '25' : '10';
+  parts.label.style.display = active ? 'inline-block' : 'none';
+  parts.circle.style.transform = isSelected
+    ? 'scale(1.22)'
+    : isHovered
+      ? 'scale(1.12)'
+      : 'scale(1)';
+  parts.circle.style.boxShadow = isSelected
+    ? '0 0 0 4px #ffffff, 0 0 0 8px #ffc800'
+    : isHovered
+      ? '0 0 0 3px #ffffff, 0 0 0 6px #2b2b2b'
+      : '0 0 0 3px #ffffff';
+  parts.shadow.style.width = active ? '28px' : '22px';
 }
 
 export interface DavaoMapViewProps {
   events: readonly EventRecord[];
   selectedEventId: number | null;
+  hoveredEventId?: number | null;
   onSelectEvent: (event: EventRecord | null) => void;
+  onHoverEvent?: (eventId: number | null) => void;
   onSwitchToList?: () => void;
   isDesktopSplit?: boolean;
 }
@@ -154,15 +172,27 @@ export interface DavaoMapViewProps {
 export default function DavaoMapView({
   events,
   selectedEventId,
+  hoveredEventId = null,
   onSelectEvent,
+  onHoverEvent,
   onSwitchToList,
   isDesktopSplit = false,
 }: DavaoMapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
-  const markersRef = useRef<Marker[]>([]);
+  const markersRef = useRef<
+    Map<
+      number,
+      {
+        marker: Marker;
+        parts: ReturnType<typeof createPinElement>;
+      }
+    >
+  >(new Map());
   const onSelectRef = useRef(onSelectEvent);
   onSelectRef.current = onSelectEvent;
+  const onHoverRef = useRef(onHoverEvent);
+  onHoverRef.current = onHoverEvent;
   const [webglSupported] = useState<boolean>(() => hasWebGL2Support());
   const [mapError, setMapError] = useState<string | null>(null);
 
@@ -206,8 +236,8 @@ export default function DavaoMapView({
     mapRef.current = map;
     return () => {
       resizeObserver.disconnect();
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      markersRef.current.forEach(({ marker }) => marker.remove());
+      markersRef.current.clear();
       map.remove();
       mapRef.current = null;
     };
@@ -249,22 +279,23 @@ export default function DavaoMapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinnedIdsKey]);
 
+  // Mount/unmount markers only when filtered event set changes (avoids flicker on hover)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    markersRef.current.forEach((m) => m.remove());
-    markersRef.current = [];
+    markersRef.current.forEach(({ marker }) => marker.remove());
+    markersRef.current.clear();
 
-    // Add unselected markers first and selected marker last so DOM order also reinforces z-index
-    const ordered = [...pinnedEvents].sort((a, b) =>
-      a.id === selectedEventId ? 1 : b.id === selectedEventId ? -1 : 0,
-    );
-
-    for (const event of ordered) {
-      const isSelected = event.id === selectedEventId;
-      const el = createPinElement(event, isSelected);
-      el.addEventListener('click', (e) => {
+    for (const event of pinnedEvents) {
+      const parts = createPinElement(event);
+      parts.root.addEventListener('mouseenter', () => {
+        onHoverRef.current?.(event.id);
+      });
+      parts.root.addEventListener('mouseleave', () => {
+        onHoverRef.current?.(null);
+      });
+      parts.root.addEventListener('click', (e) => {
         e.stopPropagation();
         onSelectRef.current(event);
         map.easeTo({
@@ -273,12 +304,24 @@ export default function DavaoMapView({
         });
       });
 
-      const marker = new Marker({ element: el, anchor: 'bottom' })
+      const marker = new Marker({ element: parts.root, anchor: 'bottom' })
         .setLngLat([event.lng, event.lat])
         .addTo(map);
-      markersRef.current.push(marker);
+      markersRef.current.set(event.id, { marker, parts });
     }
-  }, [pinnedEvents, selectedEventId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinnedIdsKey]);
+
+  // Update pin scale, halo, label, and z-index in place on hover/select without rebuilding DOM
+  useEffect(() => {
+    markersRef.current.forEach(({ parts }, id) => {
+      applyPinVisualState(
+        parts,
+        id === selectedEventId,
+        id === hoveredEventId,
+      );
+    });
+  }, [selectedEventId, hoveredEventId, pinnedIdsKey]);
 
   if (!webglSupported) {
     return (

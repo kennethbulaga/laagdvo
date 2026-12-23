@@ -49,6 +49,7 @@ export function HomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [hoveredEventId, setHoveredEventId] = useState<number | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined'
@@ -121,6 +122,7 @@ export function HomePage() {
   const handleViewChange = (nextView: HomeViewMode) => {
     // Open mobile Map with no pin preselected so the Vaul sheet only opens on explicit tap
     setSelectedEventId(null);
+    setHoveredEventId(null);
     updateParam('view', nextView);
   };
 
@@ -247,9 +249,21 @@ export function HomePage() {
                   <EventListCard
                     key={event.id}
                     event={event}
-                    selected={isDesktop && selectedEventId === event.id}
+                    selected={
+                      isDesktop &&
+                      (selectedEventId === event.id ||
+                        hoveredEventId === event.id)
+                    }
                     onMouseEnter={
-                      isDesktop ? () => setSelectedEventId(event.id) : undefined
+                      isDesktop ? () => setHoveredEventId(event.id) : undefined
+                    }
+                    onMouseLeave={
+                      isDesktop
+                        ? () =>
+                            setHoveredEventId((curr) =>
+                              curr === event.id ? null : curr,
+                            )
+                        : undefined
                     }
                   />
                 ))}
@@ -314,7 +328,9 @@ export function HomePage() {
                 <DavaoMapView
                   events={filteredEvents}
                   selectedEventId={selectedEventId}
+                  hoveredEventId={hoveredEventId}
                   onSelectEvent={(ev) => setSelectedEventId(ev ? ev.id : null)}
+                  onHoverEvent={isDesktop ? setHoveredEventId : undefined}
                   onSwitchToList={() => handleViewChange('list')}
                   isDesktopSplit={isDesktop}
                 />

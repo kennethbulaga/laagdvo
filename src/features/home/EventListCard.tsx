@@ -18,12 +18,14 @@ export interface EventListCardProps {
   event: EventRecord;
   selected?: boolean;
   onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
 }
 
 export function EventListCard({
   event,
   selected = false,
   onMouseEnter,
+  onMouseLeave,
 }: EventListCardProps) {
   const free = isFreeEntry(event.entry_fee);
   const ongoing = isEventOngoingNow(event);
@@ -33,6 +35,7 @@ export function EventListCard({
     <Link
       to={`/events/${event.slug}`}
       onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       className="block rounded-[20px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-2"
     >
       <TactileCard
