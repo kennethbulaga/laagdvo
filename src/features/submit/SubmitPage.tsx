@@ -1,0 +1,553 @@
+import {
+  useRef,
+  useState,
+  type CSSProperties,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+} from 'react';
+import { Link } from 'react-router';
+import {
+  ArrowLeft,
+  CheckCircle,
+  CloudArrowUp,
+  MapPin,
+  PaperPlaneTilt,
+  Sparkle,
+} from '@phosphor-icons/react';
+import { toast } from 'sonner';
+import {
+  BrandMascot,
+  Button,
+  Input,
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  StickerBadge,
+  TactileCard,
+  Textarea,
+} from '@/components/ui';
+import { submitEventForReview } from '@/lib/events-api';
+import { compressPosterToWebP } from '@/lib/poster-compress';
+import {
+  TurnstileWidget,
+  isTurnstileConfigured,
+} from './TurnstileWidget';
+import {
+  EVENT_AREA_LABELS,
+  EVENT_CATEGORY_LABELS,
+  EventAreaSchema,
+  EventCategorySchema,
+  HttpsUrlSchema,
+  matchDavaoVenue,
+  parseDavaoGoogleMapsCoords,
+  type EventArea,
+  type EventCategory,
+} from '@/lib/events-schema';
+
+function defaultManilaDateTime(offsetDays: number, hour: string): string {
+  const d = new Date(Date.now() + offsetDays * 86_400_000);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hour}`;
+}
+
+export function SubmitPage() {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [posterPreview, setPosterPreview] = useState<string | null>(null);
+  const [posterMeta, setPosterMeta] = useState<string | null>(null);
+
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [mapsUrl, setMapsUrl] = useState('');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<EventCategory>('food');
+  const [area, setArea] = useState<EventArea>('downtown-poblacion');
+  const [venueName, setVenueName] = useState('');
+  const [startLocal, setStartLocal] = useState(() =>
+    defaultManilaDateTime(1, '17:00'),
+  );
+  const [endLocal, setEndLocal] = useState(() =>
+    defaultManilaDateTime(1, '22:00'),
+  );
+  const [entryFee, setEntryFee] = useState('Free');
+  const [description, setDescription] = useState('');
+
+  const [submitting, setSubmitting] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [submittedMode, setSubmittedMode] = useState<'live' | 'demo' | null>(
+    null,
+  );
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const matchedVenue = matchDavaoVenue(venueName);
+  const parsedMapsCoords = parseDavaoGoogleMapsCoords(mapsUrl);
+  const resolvedCoords = parsedMapsCoords
+    ? { lat: parsedMapsCoords.lat, lng: parsedMapsCoords.lng, source: 'Google Maps URL' }
+    : matchedVenue
+      ? { lat: matchedVenue.lat, lng: matchedVenue.lng, source: matchedVenue.name }
+      : null;
+
+  const handlePosterFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('Please upload a JPG, PNG, or WebP poster image.');
+      return;
+    }
+    try {
+      const { dataUrl, kb } = await compressPosterToWebP(file);
+      setPosterPreview(dataUrl);
+      setPosterMeta(`${file.name} · compressed to ${kb} KB WebP`);
+      toast.success(`Poster ready (${kb} KB WebP)`);
+    } catch {
+      toast.error('Could not process that image file.');
+    }
+  };
+
+  const onFileInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    void handlePosterFile(e.target.files?.[0]);
+  };
+
+  const onDrop = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    setDragging(false);
+    void handlePosterFile(e.dataTransfer.files?.[0]);
+  };
+
+  const handleVenueChange = (val: string) => {
+    setVenueName(val);
+    const match = matchDavaoVenue(val);
+    if (match) {
+      setArea(match.area);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const urlResult = HttpsUrlSchema.safeParse(sourceUrl);
+    if (!urlResult.success) {
+      setFormError('Please enter a valid https:// Facebook or Instagram event link.');
+      return;
+    }
+    if (title.trim().length < 3) {
+      setFormError('Event title must be at least 3 characters.');
+      return;
+    }
+    if (venueName.trim().length < 2) {
+      setFormError('Please enter the Davao venue name.');
+      return;
+    }
+
+    const startIso = `${startLocal}:00+08:00`;
+    const endIso = `${endLocal}:00+08:00`;
+    if (Date.parse(endIso) < Date.parse(startIso)) {
+      setFormError('End date/time must be on or after the start date/time.');
+      return;
+    }
+    if (isTurnstileConfigured && !turnstileToken) {
+      setFormError('Please complete the human verification check first.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await submitEventForReview({
+        title: title.trim(),
+        description: description.trim() || undefined,
+        category,
+        area,
+        venue_name: venueName.trim(),
+        lat: resolvedCoords?.lat ?? null,
+        lng: resolvedCoords?.lng ?? null,
+        start_at: startIso,
+        end_at: endIso,
+        entry_fee: entryFee.trim() || 'Free',
+        source_url: urlResult.data,
+        posterPreviewUrl: posterPreview,
+        turnstileToken: turnstileToken ?? undefined,
+      });
+      setSubmittedMode(res.mode);
+      toast.success('Event sent to the Davao review queue!');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Submission failed. Please retry.';
+      setFormError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-dvh flex-col bg-canvas lg:bg-subtle">
+      {/* Color-blocked Mt. Apo Green Header matching Stitch SubmitEvent */}
+      <header className="sticky top-0 z-20 border-b-4 border-brand bg-brand-deep px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-6">
+        <div className="mx-auto flex max-w-xl items-center justify-between gap-3 lg:max-w-5xl">
+          <Link
+            to="/"
+            aria-label="Back to events"
+            className="inline-flex size-11 items-center justify-center rounded-2xl border-2 border-brand-deep bg-canvas text-ink shadow-[0_3px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <ArrowLeft size={20} weight="bold" aria-hidden="true" />
+          </Link>
+
+          <div className="flex items-center gap-2">
+            <BrandMascot size="sm" />
+            <h1 className="font-allo-round text-lg font-black text-white">
+              Submit Event
+            </h1>
+          </div>
+
+          <div className="size-11" aria-hidden="true" />
+        </div>
+      </header>
+
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-4 py-5 pb-12 lg:max-w-5xl lg:px-6 lg:py-8">
+        {submittedMode ? (
+          <TactileCard
+            padding="lg"
+            className="mx-auto flex w-full max-w-md flex-col items-center gap-4 text-center"
+          >
+            <span className="choreo-pop inline-flex size-14 items-center justify-center rounded-2xl border-2 border-brand-deep shadow-[0_4px_0_var(--color-brand-deep)] bg-brand text-ink-deep">
+              <CheckCircle size={32} weight="duotone" aria-hidden="true" />
+            </span>
+            <div
+              className="choreo-item flex flex-col gap-1"
+              style={
+                {
+                  '--choreo-delay': '55ms',
+                  '--choreo-dur': '220ms',
+                  '--choreo-y': '6px',
+                } as CSSProperties
+              }
+            >
+              <h2 className="font-allo-round text-xl font-black text-ink">
+                Submitted for Davao review!
+              </h2>
+              <p className="text-sm text-ink-secondary">
+                {submittedMode === 'demo'
+                  ? 'Saved to the local demo queue. Open /admin to approve it and see it live on the map.'
+                  : 'Our Davao curation team will verify the poster and pin before publishing.'}
+              </p>
+            </div>
+            <div
+              className="choreo-item flex w-full flex-col gap-2.5 sm:flex-row"
+              style={
+                {
+                  '--choreo-delay': '95ms',
+                  '--choreo-dur': '200ms',
+                  '--choreo-y': '4px',
+                } as CSSProperties
+              }
+            >
+              <Link to="/" className="flex-1">
+                <Button variant="primary" fullWidth>
+                  Back to Events
+                </Button>
+              </Link>
+              {submittedMode === 'demo' ? (
+                <Link to="/admin" className="flex-1">
+                  <Button variant="secondary" fullWidth>
+                    Open Admin Queue
+                  </Button>
+                </Link>
+              ) : null}
+            </div>
+          </TactileCard>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="flex flex-col gap-5 lg:grid lg:grid-cols-[360px_1fr] lg:items-start lg:gap-8"
+          >
+            {/* Left Column (sticky on desktop): Poster Dropzone */}
+            <div className="flex flex-col gap-3 lg:sticky lg:top-24">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/webp,image/jpeg,image/png"
+                onChange={onFileInputChange}
+                className="sr-only"
+                aria-label="Upload event poster"
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDrop}
+                className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[20px] border-2 border-dashed p-6 text-center transition-colors lg:min-h-[340px] ${
+                  dragging
+                    ? 'border-gulf bg-gulf-pale'
+                    : 'border-brand-deep bg-brand-pale'
+                }`}
+              >
+                {posterPreview ? (
+                  <div className="flex w-full flex-col items-center gap-2">
+                    <img
+                      src={posterPreview}
+                      alt="Uploaded event poster preview"
+                      className="max-h-64 rounded-2xl border-2 border-border-chunky bg-ink-deep object-contain"
+                    />
+                    <span className="font-allo-crisp text-xs font-bold text-brand-deep">
+                      {posterMeta} · Tap to replace
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <span className="inline-flex size-12 items-center justify-center rounded-full border-2 border-gold-deep border-b-4 bg-gold text-ink-deep">
+                      <CloudArrowUp
+                        size={26}
+                        weight="duotone"
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <span className="font-allo-round text-base font-extrabold text-ink">
+                      Upload Event Poster
+                    </span>
+                    <span className="font-allo-friendly text-sm text-ink-secondary">
+                      Drop a Davao poster (auto-compressed to WebP in browser)
+                    </span>
+                  </>
+                )}
+              </button>
+              <p className="hidden font-allo-friendly text-xs text-ink-secondary lg:block">
+                Tip: Square (1:1) or portrait (4:5) Facebook/Instagram posters
+                display uncropped on event detail pages.
+              </p>
+            </div>
+
+            {/* Right Column: Links, Details, Turnstile & Submit */}
+            <div className="flex min-w-0 flex-col gap-5">
+              {/* Source & Maps Links */}
+              <div className="flex flex-col gap-3.5 rounded-[20px] lg:border-2 lg:border-border-chunky lg:bg-canvas lg:p-5 lg:shadow-[0_4px_0_var(--color-border-chunky)]">
+              <label className="flex flex-col gap-1.5">
+                <span className="font-allo-round text-sm font-extrabold text-ink">
+                  FB / IG Post Link *
+                </span>
+                <Input
+                  type="url"
+                  required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  enterKeyHint="next"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                  placeholder="https://www.facebook.com/events/..."
+                />
+              </label>
+
+              <label className="flex flex-col gap-1.5">
+                <span className="font-allo-round text-sm font-extrabold text-ink">
+                  Google Maps Link (optional)
+                </span>
+                <Input
+                  type="url"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  enterKeyHint="next"
+                  value={mapsUrl}
+                  onChange={(e) => setMapsUrl(e.target.value)}
+                  placeholder="https://www.google.com/maps/place/.../@7.0718,125.6123,17z"
+                />
+              </label>
+            </div>
+
+            {/* Editable Event Details Panel */}
+            <section className="flex flex-col gap-3.5 rounded-[20px] border-2 border-border-chunky bg-subtle p-4 shadow-[0_4px_0_var(--color-border-chunky)] lg:bg-canvas lg:p-5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkle
+                    size={18}
+                    weight="duotone"
+                    className="text-brand-deep"
+                    aria-hidden="true"
+                  />
+                  <span className="font-allo-round text-sm font-extrabold text-ink">
+                    Event Details
+                  </span>
+                </div>
+                <StickerBadge variant="gold" tilt="left">
+                  Editable
+                </StickerBadge>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                  Event Title *
+                </span>
+                <Input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Matina Night Food Crawl"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1">
+                  <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                    Category
+                  </span>
+                  <Select
+                    value={category}
+                    onValueChange={(v) => setCategory(v as EventCategory)}
+                  >
+                    <SelectTrigger aria-label="Event Category" className="min-h-12">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {EventCategorySchema.options.map((cat) => (
+                          <SelectItem key={cat} value={cat}>
+                            {EVENT_CATEGORY_LABELS[cat]}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                    Metro Davao Area
+                  </span>
+                  <Select
+                    value={area}
+                    onValueChange={(v) => setArea(v as EventArea)}
+                  >
+                    <SelectTrigger aria-label="Metro Davao Area" className="min-h-12">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {EventAreaSchema.options.map((slug) => (
+                          <SelectItem key={slug} value={slug}>
+                            {EVENT_AREA_LABELS[slug]}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                  Venue *
+                </span>
+                <Input
+                  type="text"
+                  required
+                  value={venueName}
+                  onChange={(e) => handleVenueChange(e.target.value)}
+                  placeholder="e.g. Azuela Cove, Three Yards, Rizal Park"
+                />
+                {resolvedCoords ? (
+                  <span className="mt-1 inline-flex items-center gap-1 font-allo-crisp text-xs font-bold text-brand-deep">
+                    <MapPin size={14} weight="duotone" aria-hidden="true" />
+                    Auto-pinned via {resolvedCoords.source} (
+                    {resolvedCoords.lat.toFixed(4)}, {resolvedCoords.lng.toFixed(4)})
+                  </span>
+                ) : null}
+              </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="flex flex-col gap-1">
+                  <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                    Starts (Davao / PH Time)
+                  </span>
+                  <Input
+                    type="datetime-local"
+                    required
+                    value={startLocal}
+                    onChange={(e) => setStartLocal(e.target.value)}
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                    Ends · Auto-Expires (PH Time)
+                  </span>
+                  <Input
+                    type="datetime-local"
+                    required
+                    value={endLocal}
+                    onChange={(e) => setEndLocal(e.target.value)}
+                  />
+                </label>
+              </div>
+              <p className="-mt-1.5 font-allo-friendly text-xs text-ink-secondary">
+                Listing stays live until the end date &amp; time, then
+                automatically disappears. For multi-day runs, enter the opening
+                &amp; closing dates.
+              </p>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                  Entry Fee
+                </span>
+                <Input
+                  type="text"
+                  value={entryFee}
+                  onChange={(e) => setEntryFee(e.target.value)}
+                  placeholder="Free or ₱150"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                  Short Description &amp; Showtimes (optional)
+                </span>
+                <Textarea
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  maxLength={400}
+                  placeholder="What can people expect? Include varying showtimes if multi-day (e.g. Tue–Fri 8 PM, Weekends 4:30 & 8 PM)."
+                />
+              </label>
+            </section>
+
+            <TurnstileWidget onToken={setTurnstileToken} />
+
+            {formError ? (
+              <p
+                role="alert"
+                className="rounded-2xl border-2 border-danger bg-danger-pale px-4 py-2.5 text-sm font-bold text-danger-deep"
+              >
+                {formError}
+              </p>
+            ) : null}
+
+            <div className="flex flex-col gap-2">
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                fullWidth
+                disabled={submitting}
+              >
+                <PaperPlaneTilt size={20} weight="bold" aria-hidden="true" />
+                <span>
+                  {submitting ? 'Submitting…' : 'Submit for Review'}
+                </span>
+              </Button>
+              <p className="text-center font-allo-friendly text-xs text-ink-secondary">
+                Reviewed by our Davao team before going live.
+              </p>
+            </div>
+            </div>
+          </form>
+        )}
+      </main>
+    </div>
+  );
+}

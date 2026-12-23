@@ -1,0 +1,316 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "allo-font/allo.css";
+
+@theme {
+  --font-display: "Allo", ui-rounded, system-ui, sans-serif;
+  --font-sans: "Allo", system-ui, -apple-system, sans-serif;
+
+  /* Brand & Chrome (1-Brand-Color Modern Gamified Budget) */
+  --color-brand: #22c55e;
+  --color-brand-deep: #16a34a;
+  --color-brand-light: #4ade80;
+  --color-brand-pale: #dcfce7;
+
+  --color-gold: #ffc800;
+  --color-gold-deep: #d9a700;
+  --color-gold-pale: #fff8d6;
+
+  --color-gulf: #1cb0f6;
+  --color-gulf-deep: #1287bf;
+  --color-gulf-pale: #e4f6ff;
+
+  --color-danger: #e53935;
+  --color-danger-deep: #b71c1c;
+  --color-danger-pale: #ffeaea;
+
+  /* 6 Category Medallion & Map Pin Colors (Content Only) */
+  --color-cat-market: #ff9600;
+  --color-cat-market-deep: #cc7a00;
+  --color-cat-food: #ff4b4b;
+  --color-cat-food-deep: #cc3b3b;
+  --color-cat-music: #d946ef;
+  --color-cat-music-deep: #a21caf;
+  --color-cat-sports: #1cb0f6;
+  --color-cat-sports-deep: #1287bf;
+  --color-cat-festival: #ffc800;
+  --color-cat-festival-deep: #d9a700;
+  --color-cat-community: #22c55e;
+  --color-cat-community-deep: #16a34a;
+
+  /* Surfaces, Ink & Borders */
+  --color-canvas: #ffffff;
+  --color-subtle: #f7f7f7;
+  --color-muted-surface: #e5e5e5;
+  --color-ink: #2b2b2b;
+  --color-ink-deep: #141414;
+  --color-ink-secondary: #595959;
+  --color-ink-muted: #767676;
+  --color-border-chunky: #e5e5e5;
+  --color-border-hover: #cfcfcf;
+
+  /* Motion */
+  --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --scrollbar-thumb: #8f8f8f;
+    --scrollbar-track: #f2f2f2;
+  }
+
+  html {
+    scrollbar-gutter: stable;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Full-bleed desktop split shells scroll inside their own pane, so drop root gutter */
+  @media (min-width: 1024px) {
+    html:has([data-desktop-shell]) {
+      scrollbar-gutter: auto;
+    }
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-optical-sizing: auto;
+    font-variation-settings: "ROND" 50;
+    font-feature-settings: "ss05" 1, "ss03" 1;
+    overscroll-behavior: none;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-variation-settings: "ROND" 100;
+    font-feature-settings: "ss05" 1;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  /* Prevent iOS Safari auto-zoom on coarse touch pointers when inputs/selects are < 16px */
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+
+  /* Native modal dialog scroll containment + @starting-style entrance (modern-web-guidance + animate) */
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    background-color: rgb(20 20 20 / 0.85);
+    overflow: hidden;
+    overscroll-behavior: contain;
+  }
+
+  dialog.poster-dialog {
+    opacity: 1;
+    transform: scale(1);
+    transition:
+      opacity 180ms var(--ease-tactile),
+      transform 180ms var(--ease-tactile);
+  }
+
+  @starting-style {
+    dialog.poster-dialog[open] {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+}
+
+/* Selected MapLibre pin label pop (composite-only transform + opacity) */
+@keyframes pin-label-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pin-label-enter {
+  animation: pin-label-pop 180ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* Surgical choreography for rare focus entrances (/events/:slug and /submit success) */
+@keyframes choreo-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--choreo-y, 8px));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes choreo-badge-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes choreo-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.choreo-item {
+  animation: choreo-rise var(--choreo-dur, 220ms) var(--ease-tactile) var(--choreo-delay, 0ms) both;
+}
+
+.choreo-pop {
+  animation: choreo-badge-pop 240ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.poster-dialog {
+    transform: none;
+    transition: opacity 140ms ease-out;
+  }
+  @starting-style {
+    dialog.poster-dialog[open] {
+      opacity: 0;
+      transform: none;
+    }
+  }
+  .pin-label-enter,
+  .choreo-item,
+  .choreo-pop {
+    animation: choreo-fade 160ms ease-out 0ms both;
+  }
+}
+
+/* Balanced wrapping for pill/chip rows (declared via @utility so sm: variant works in Tailwind v4) */
+@utility flex-wrap-balance {
+  flex-wrap: wrap;
+  flex-wrap: balance;
+}
+
+/* Styled vertical scroller with reserved gutter & WCAG >=3:1 thumb contrast */
+.tactile-scroller {
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .tactile-scroller {
+    scrollbar-width: auto;
+  }
+  .tactile-scroller::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .tactile-scroller::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .tactile-scroller::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Scroll-driven edge fade hint for narrow mobile horizontal pill strips */
+@media (max-width: 639px) {
+  .scroll-fade-x {
+    --fade-size: 2rem;
+    scroll-padding-inline: var(--fade-size);
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: reveal-fade-start linear both, hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+}
+
+@keyframes reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+/* Allo variable-axis & OpenType utility helpers */
+@utility font-allo-round {
+  font-variation-settings: "ROND" 100;
+  font-feature-settings: "ss05" 1;
+}
+
+@utility font-allo-friendly {
+  font-variation-settings: "ROND" 50;
+  font-feature-settings: "ss05" 1, "ss03" 1;
+}
+
+@utility font-allo-crisp {
+  font-variation-settings: "ROND" 20;
+  font-feature-settings: "ss02" 1, "tnum" 1;
+}
+
+@utility font-allo-stamp {
+  font-variation-settings: "ROND" 100;
+  font-feature-settings: "case" 1, "ss05" 1, "tnum" 1;
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

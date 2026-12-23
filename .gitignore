@@ -1,0 +1,40 @@
+# Dependencies & build
+node_modules
+dist
+dist-ssr
+*.local
+*.tsbuildinfo
+coverage
+
+# Env & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth.json
+
+# Platform & Supabase local temp files
+supabase/.temp
+supabase/.branches
+.vercel
+.wrangler
+
+# Local agent skills, internal blueprint & temporary demo media
+.agents/
+skills-lock.json
+master_blueprint.md
+public/demo/
+out/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

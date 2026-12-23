@@ -1,0 +1,463 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import {
+  ArrowRight,
+  MapPin,
+  WarningCircle,
+  X,
+} from '@phosphor-icons/react';
+import {
+  LngLatBounds,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  setWorkerUrl,
+} from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { Drawer } from 'vaul';
+import {
+  Button,
+  CategoryChip,
+  EventPoster,
+  StickerBadge,
+} from '@/components/ui';
+import {
+  EVENT_AREA_LABELS,
+  METRO_DAVAO_BOUNDS,
+  type EventCategory,
+  type EventRecord,
+} from '@/lib/events-schema';
+import { formatEventSchedule, isFreeEntry } from '@/lib/manila-time';
+
+setWorkerUrl(workerUrl);
+
+const OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+const PIN_STYLE: Record<
+  EventCategory,
+  { bg: string; border: string; fg: string; glyph: string }
+> = {
+  market: {
+    bg: '#ff9600',
+    border: '#cc7a00',
+    fg: '#ffffff',
+    glyph: 'M4 10h16l-1.5-5H5.5L4 10Zm1 0v9h14v-9M9 19v-5h6v5',
+  },
+  food: {
+    bg: '#ff4b4b',
+    border: '#cc3b3b',
+    fg: '#ffffff',
+    glyph: 'M8 4v7m-2-7v4a2 2 0 0 0 4 0V4m-2 7v9m8-16v16m0-16c2 2 2 6 0 8',
+  },
+  music: {
+    bg: '#d946ef',
+    border: '#a21caf',
+    fg: '#ffffff',
+    glyph: 'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm10-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
+  },
+  sports: {
+    bg: '#1cb0f6',
+    border: '#1287bf',
+    fg: '#ffffff',
+    glyph: 'M14 5a2 2 0 1 0 0 .01M6 19l4-5 3 2 2 4m-5-6 2-4 4 2 3-2',
+  },
+  festival: {
+    bg: '#ffc800',
+    border: '#d9a700',
+    fg: '#141414',
+    glyph: 'M4 20 10 8l6 6-12 6Zm10-12 2-3m3 5 2-1m-4 5 3 1',
+  },
+  community: {
+    bg: '#22c55e',
+    border: '#16a34a',
+    fg: '#141414',
+    glyph: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7 1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM4 19a5 5 0 0 1 10 0m1.5 0a4 4 0 0 1 5.5-3.5',
+  },
+};
+
+function hasWebGL2Support(): boolean {
+  if (typeof window === 'undefined' || !('WebGL2RenderingContext' in window)) {
+    return false;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2'));
+  } catch {
+    return false;
+  }
+}
+
+function createPinElement(event: EventRecord, isSelected: boolean): HTMLButtonElement {
+  const style = PIN_STYLE[event.category];
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.setAttribute('aria-label', `${event.title} at ${event.venue_name}`);
+  btn.setAttribute('aria-pressed', String(isSelected));
+  btn.className =
+    'group relative flex flex-col items-center cursor-pointer focus-visible:outline-none';
+  // Explicit stacking ensures the selected pin & its label always paint above neighbors
+  btn.style.zIndex = isSelected ? '30' : '10';
+
+  btn.addEventListener('mouseenter', () => {
+    if (!isSelected) btn.style.zIndex = '25';
+  });
+  btn.addEventListener('mouseleave', () => {
+    if (!isSelected) btn.style.zIndex = '10';
+  });
+
+  if (isSelected) {
+    const label = document.createElement('span');
+    label.textContent = event.title;
+    label.className =
+      'pin-label-enter mb-1.5 max-w-[200px] truncate rounded-full border-2 border-[#2b2b2b] bg-white px-3 py-0.5 text-xs font-extrabold text-[#2b2b2b] shadow-[0_3px_0_#2b2b2b]';
+    btn.appendChild(label);
+  }
+
+  const circle = document.createElement('span');
+  const size = isSelected ? 52 : 42;
+  circle.style.width = `${size}px`;
+  circle.style.height = `${size}px`;
+  circle.style.backgroundColor = style.bg;
+  circle.style.borderColor = style.border;
+  circle.style.color = style.fg;
+  circle.style.boxShadow = isSelected
+    ? '0 0 0 4px #ffffff, 0 0 0 8px #ffc800'
+    : '0 0 0 3px #ffffff';
+  circle.className =
+    'relative z-10 flex items-center justify-center rounded-full border-2 border-b-[5px] transition-transform duration-120';
+
+  circle.innerHTML = `<svg viewBox="0 0 24 24" width="${isSelected ? 24 : 20}" height="${isSelected ? 24 : 20}" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${style.glyph}"/></svg>`;
+  btn.appendChild(circle);
+
+  // Cartographic ground contact shadow (maplibre-cartography) anchors pin to exact coordinate
+  const shadow = document.createElement('span');
+  shadow.setAttribute('aria-hidden', 'true');
+  shadow.style.width = isSelected ? '28px' : '22px';
+  shadow.style.height = '7px';
+  shadow.style.marginTop = '-2px';
+  shadow.style.borderRadius = '9999px';
+  shadow.style.background = 'radial-gradient(closest-side, rgb(20 20 20 / 0.38), transparent)';
+  btn.appendChild(shadow);
+
+  return btn;
+}
+
+export interface DavaoMapViewProps {
+  events: readonly EventRecord[];
+  selectedEventId: number | null;
+  onSelectEvent: (event: EventRecord | null) => void;
+  onSwitchToList?: () => void;
+  isDesktopSplit?: boolean;
+}
+
+export default function DavaoMapView({
+  events,
+  selectedEventId,
+  onSelectEvent,
+  onSwitchToList,
+  isDesktopSplit = false,
+}: DavaoMapViewProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const markersRef = useRef<Marker[]>([]);
+  const onSelectRef = useRef(onSelectEvent);
+  onSelectRef.current = onSelectEvent;
+  const [webglSupported] = useState<boolean>(() => hasWebGL2Support());
+  const [mapError, setMapError] = useState<string | null>(null);
+
+  const pinnedEvents = events.filter(
+    (e): e is EventRecord & { lat: number; lng: number } =>
+      e.lat !== null && e.lng !== null,
+  );
+  const selectedEvent =
+    pinnedEvents.find((e) => e.id === selectedEventId) ?? null;
+
+  useEffect(() => {
+    if (!webglSupported || !containerRef.current || mapRef.current) return;
+
+    const map = new MapLibreMap({
+      container: containerRef.current,
+      style: OPENFREEMAP_STYLE,
+      center: [METRO_DAVAO_BOUNDS.center[0], METRO_DAVAO_BOUNDS.center[1]],
+      zoom: 12.2,
+      minZoom: 10,
+      maxZoom: 17,
+      maxBounds: [
+        [METRO_DAVAO_BOUNDS.minLng, METRO_DAVAO_BOUNDS.minLat],
+        [METRO_DAVAO_BOUNDS.maxLng, METRO_DAVAO_BOUNDS.maxLat],
+      ],
+      attributionControl: { compact: true },
+    });
+
+    map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    map.on('click', () => {
+      onSelectRef.current(null);
+    });
+    map.on('error', () => {
+      setMapError('Map tiles could not load right now.');
+    });
+
+    const resizeObserver = new ResizeObserver(() => {
+      map.resize();
+    });
+    resizeObserver.observe(containerRef.current);
+
+    mapRef.current = map;
+    return () => {
+      resizeObserver.disconnect();
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [webglSupported]);
+
+  const pinnedIdsKey = pinnedEvents.map((e) => e.id).join(',');
+
+  // Reframe Metro Davao camera cleanly when filter results change
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (pinnedEvents.length === 0) {
+      map.easeTo({
+        center: [METRO_DAVAO_BOUNDS.center[0], METRO_DAVAO_BOUNDS.center[1]],
+        zoom: 12,
+        duration: 280,
+      });
+      return;
+    }
+
+    if (pinnedEvents.length === 1) {
+      const only = pinnedEvents[0];
+      if (only) {
+        map.easeTo({ center: [only.lng, only.lat], zoom: 14, duration: 300 });
+      }
+      return;
+    }
+
+    const bounds = new LngLatBounds();
+    for (const ev of pinnedEvents) {
+      bounds.extend([ev.lng, ev.lat]);
+    }
+    map.fitBounds(bounds, {
+      padding: { top: 84, right: 56, bottom: 180, left: 56 },
+      maxZoom: 14.2,
+      duration: 320,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pinnedIdsKey]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    // Add unselected markers first and selected marker last so DOM order also reinforces z-index
+    const ordered = [...pinnedEvents].sort((a, b) =>
+      a.id === selectedEventId ? 1 : b.id === selectedEventId ? -1 : 0,
+    );
+
+    for (const event of ordered) {
+      const isSelected = event.id === selectedEventId;
+      const el = createPinElement(event, isSelected);
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onSelectRef.current(event);
+        map.easeTo({
+          center: [event.lng, event.lat],
+          duration: 280,
+        });
+      });
+
+      const marker = new Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([event.lng, event.lat])
+        .addTo(map);
+      markersRef.current.push(marker);
+    }
+  }, [pinnedEvents, selectedEventId]);
+
+  if (!webglSupported) {
+    return (
+      <div className="flex h-full min-h-[380px] flex-col items-center justify-center gap-3 bg-subtle p-6 text-center">
+        <span className="inline-flex size-12 items-center justify-center rounded-2xl border-2 border-gold-deep border-b-4 bg-gold text-ink-deep">
+          <WarningCircle size={26} weight="duotone" aria-hidden="true" />
+        </span>
+        <h2 className="font-allo-round text-lg font-extrabold text-ink">
+          Map requires WebGL2 on this browser
+        </h2>
+        <p className="max-w-xs text-sm text-ink-secondary">
+          Your device or in-app browser does not support WebGL2 map rendering.
+          All {events.length} Davao events are still available in List View.
+        </p>
+        {onSwitchToList ? (
+          <Button variant="primary" size="md" onClick={onSwitchToList}>
+            Back to List View
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="absolute inset-0 bg-subtle">
+      <div
+        ref={containerRef}
+        className="h-full w-full"
+        aria-label="Interactive Metro Davao events map"
+      />
+
+      {/* Solid counter pill (zero backdrop-blur over WebGL) */}
+      <div className="pointer-events-none absolute left-3 top-3 z-10 flex items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-border-chunky border-b-4 bg-canvas px-3 py-1.5 font-allo-round text-xs font-extrabold text-ink tabular-nums">
+          <MapPin size={15} weight="duotone" className="text-brand-deep" aria-hidden="true" />
+          {pinnedEvents.length} pinned in Metro Davao
+        </span>
+      </div>
+
+      {mapError ? (
+        <div className="absolute left-3 right-14 top-14 z-10 rounded-2xl border-2 border-danger bg-danger-pale px-3.5 py-2 text-xs font-bold text-danger-deep">
+          {mapError}
+        </div>
+      ) : null}
+
+      {/* Accessible text summary for screen readers (maplibre-cartography accessibility rule) */}
+      <p className="sr-only" aria-live="polite">
+        Showing {pinnedEvents.length} pinned events on the Metro Davao map.
+      </p>
+
+      {/* Desktop inline selected-pin card (lifted above bottom-right MapLibre attribution) */}
+      {isDesktopSplit && selectedEvent ? (
+        <div className="absolute bottom-9 left-4 right-4 z-20 mx-auto max-w-md">
+          <SelectedEventPreviewCard
+            event={selectedEvent}
+            onClose={() => onSelectEvent(null)}
+          />
+        </div>
+      ) : null}
+
+      {/* Mobile finger-tracked Vaul bottom drawer */}
+      {!isDesktopSplit ? (
+        <Drawer.Root
+          open={Boolean(selectedEvent)}
+          onOpenChange={(open) => {
+            if (!open) onSelectEvent(null);
+          }}
+        >
+          <Drawer.Portal>
+            <Drawer.Overlay className="fixed inset-0 z-40 bg-ink-deep/30" />
+            <Drawer.Content
+              aria-describedby={undefined}
+              className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg rounded-t-[24px] border-2 border-b-0 border-border-chunky bg-canvas px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 outline-none"
+            >
+              <div
+                className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-muted-surface"
+                aria-hidden="true"
+              />
+              {selectedEvent ? (
+                <>
+                  <Drawer.Title className="sr-only">
+                    {selectedEvent.title}
+                  </Drawer.Title>
+                  <SelectedEventPreviewCard
+                    event={selectedEvent}
+                    embedded
+                    onClose={() => onSelectEvent(null)}
+                  />
+                </>
+              ) : null}
+            </Drawer.Content>
+          </Drawer.Portal>
+        </Drawer.Root>
+      ) : null}
+    </div>
+  );
+}
+
+function SelectedEventPreviewCard({
+  event,
+  embedded = false,
+  onClose,
+}: {
+  event: EventRecord;
+  embedded?: boolean;
+  onClose: () => void;
+}) {
+  const free = isFreeEntry(event.entry_fee);
+
+  return (
+    <article
+      className={
+        embedded
+          ? 'flex flex-col gap-3.5'
+          : 'flex flex-col gap-3.5 rounded-[20px] border-2 border-border-chunky border-b-[5px] bg-canvas p-4 shadow-lg'
+      }
+    >
+      <div className="flex items-start gap-3.5">
+        <div className="relative shrink-0">
+          <div className="size-20 overflow-hidden rounded-2xl border-2 border-border-chunky bg-subtle">
+            <EventPoster
+              posterUrl={event.poster_url}
+              title={event.title}
+              category={event.category}
+              iconSize={30}
+            />
+          </div>
+          {free ? (
+            <StickerBadge
+              variant="gold"
+              tilt="left"
+              className="absolute -top-2 -left-2"
+            >
+              FREE!
+            </StickerBadge>
+          ) : null}
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <CategoryChip category={event.category} />
+              {event.is_recurring ? (
+                <span className="inline-flex items-center rounded-full border-2 border-gold-deep bg-gold-pale px-2 py-0.5 font-allo-stamp text-[11px] font-black uppercase text-ink-deep">
+                  Recurring
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              data-vaul-no-drag
+              onClick={onClose}
+              aria-label="Close event preview"
+              className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-border-chunky bg-subtle text-ink-secondary [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+            >
+              <X size={16} weight="bold" aria-hidden="true" />
+            </button>
+          </div>
+
+          <h2 className="font-allo-round text-base font-extrabold leading-tight text-ink line-clamp-2">
+            {event.title}
+          </h2>
+          <p className="font-allo-friendly text-xs font-semibold text-ink-secondary tabular-nums truncate">
+            {formatEventSchedule(event)}
+          </p>
+          <p className="font-allo-friendly text-xs text-ink-muted truncate">
+            {event.venue_name} · {EVENT_AREA_LABELS[event.area]}
+          </p>
+        </div>
+      </div>
+
+      <Link
+        to={`/events/${event.slug}`}
+        data-vaul-no-drag
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-brand-deep bg-brand px-5 font-allo-round text-base font-extrabold text-ink-deep shadow-[0_4px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-light active:translate-y-[3px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+      >
+        <span>View Details</span>
+        <ArrowRight size={18} weight="bold" aria-hidden="true" />
+      </Link>
+    </article>
+  );
+}
