@@ -2,6 +2,13 @@ import { Suspense, lazy, useLayoutEffect } from 'react';
 import { Route, Routes, useLocation } from 'react-router';
 import { Toaster } from 'sonner';
 import { HomePage } from '@/features/home/HomePage';
+import { ErrorBoundary } from '@/features/status/ErrorBoundary';
+
+const NotFoundPage = lazy(() =>
+  import('@/features/status/NotFoundPage').then((m) => ({
+    default: m.NotFoundPage,
+  })),
+);
 
 const EventDetailPage = lazy(() =>
   import('@/features/event-detail/EventDetailPage').then((m) => ({
@@ -38,17 +45,22 @@ function ScrollToTop() {
 }
 
 export function App() {
+  const { pathname } = useLocation();
+
   return (
     <>
       <ScrollToTop />
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/events/:slug" element={<EventDetailPage />} />
-          <Route path="/submit" element={<SubmitPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-        </Routes>
-      </Suspense>
+      <ErrorBoundary key={pathname}>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/events/:slug" element={<EventDetailPage />} />
+            <Route path="/submit" element={<SubmitPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
       <Toaster
         position="bottom-center"
         toastOptions={{
