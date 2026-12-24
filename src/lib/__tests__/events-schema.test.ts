@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SEED_PUBLISHED_EVENTS } from '@/data/seed-events';
+import { extractPosterStoragePath } from '@/lib/events-api';
 import {
   DAVAO_BOUNDS,
   DAVAO_VENUES,
@@ -21,19 +21,36 @@ describe('events-schema & Davao geo parsing', () => {
     }
   });
 
-  it('validates all local SEED_PUBLISHED_EVENTS conform to EventRecordSchema', () => {
-    expect(SEED_PUBLISHED_EVENTS.length).toBeGreaterThan(0);
-    for (const ev of SEED_PUBLISHED_EVENTS) {
-      const parsed = EventRecordSchema.safeParse({
-        ...ev,
-        // Relative demo asset paths are valid in Vite public/ but not full http(s) URLs
-        poster_url:
-          ev.poster_url?.startsWith('/')
-            ? `https://example.com${ev.poster_url}`
-            : ev.poster_url,
-      });
-      expect(parsed.success, `seed event "${ev.slug}" failed schema`).toBe(true);
-    }
+  it('validates a live Supabase EventRecord shape and extracts Storage poster paths', () => {
+    const parsed = EventRecordSchema.safeParse({
+      id: 1,
+      slug: 'roxas-night-market-staple',
+      title: 'Roxas Night Market',
+      description: 'Nightly street food strip along Roxas Avenue.',
+      category: 'food',
+      area: 'downtown-poblacion',
+      venue_name: 'Roxas Night Market',
+      lat: 7.0718,
+      lng: 125.6123,
+      start_at: '2026-12-01T09:00:00+00:00',
+      end_at: '2026-12-01T16:00:00+00:00',
+      is_recurring: true,
+      recurrence_days: [0, 1, 2, 3, 4, 5, 6],
+      entry_fee: 'Free',
+      poster_url:
+        'https://cedejxsiupldsnjtuzyq.supabase.co/storage/v1/object/public/posters/roxas-night-market-staple.webp?v=1766530000',
+      source_url: 'https://www.facebook.com/davaocitygov',
+      is_davao: true,
+      status: 'published',
+      created_at: '2026-12-24T00:00:00.123456+00:00',
+      updated_at: '2026-12-24T00:00:00.123456+00:00',
+    });
+    expect(parsed.success).toBe(true);
+    expect(
+      extractPosterStoragePath(
+        'https://cedejxsiupldsnjtuzyq.supabase.co/storage/v1/object/public/posters/roxas-night-market-staple.webp?v=1766530000',
+      ),
+    ).toBe('roxas-night-market-staple.webp');
   });
 
   it('matches known Davao venues by exact name or alias and ignores noise', () => {

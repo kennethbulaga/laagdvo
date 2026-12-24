@@ -18,6 +18,7 @@ import {
   type EventCategory,
 } from '@/lib/events-schema';
 import { WHEN_FILTERS, type WhenFilter } from '@/lib/manila-time';
+import { playTap } from '@/lib/sounds';
 import { cn } from '@/lib/utils';
 
 export interface FilterDockProps {
@@ -61,8 +62,8 @@ export function FilterDock({
       aria-label="Filter Davao events"
       className="border-b-2 border-border-chunky bg-canvas px-4 py-3.5 flex flex-col gap-3"
     >
-      {/* Time Pills: edge-bleed horizontal scroll on mobile, single crisp row on desktop */}
-      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap lg:flex-nowrap">
+      {/* Time Pills: edge-bleed horizontal scroll on mobile, clean wrap on desktop */}
+      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap">
         {WHEN_FILTERS.map((item) => {
           const active = when === item.value;
           return (
@@ -70,7 +71,10 @@ export function FilterDock({
               key={item.value}
               type="button"
               aria-pressed={active}
-              onClick={() => onWhenChange(item.value)}
+              onClick={() => {
+                playTap();
+                onWhenChange(item.value);
+              }}
               className={cn(
                 'inline-flex shrink-0 cursor-pointer items-center justify-center min-h-10 rounded-full border-2 px-3.5 py-1.5 lg:px-3',
                 'font-allo-round text-sm lg:text-[13px] font-extrabold whitespace-nowrap',
@@ -126,7 +130,10 @@ export function FilterDock({
         <div className="flex-1 min-w-0">
           <Select
             value={area}
-            onValueChange={(value) => onAreaChange(value as EventArea | 'all')}
+            onValueChange={(value) => {
+              playTap();
+              onAreaChange(value as EventArea | 'all');
+            }}
           >
             <SelectTrigger aria-label="Filter by Davao Area">
               <SelectValue placeholder="All Davao" />
@@ -174,7 +181,10 @@ export function FilterDock({
               key={cat}
               type="button"
               aria-pressed={active}
-              onClick={() => onCategoryChange(active ? 'all' : cat)}
+              onClick={() => {
+                playTap();
+                onCategoryChange(active ? 'all' : cat);
+              }}
               className={cn(
                 'group flex shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-2xl p-0.5',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-1',

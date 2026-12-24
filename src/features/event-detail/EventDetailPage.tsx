@@ -375,11 +375,11 @@ export function EventDetailPage() {
                     </span>
                     <div className="flex min-w-0 flex-col">
                       <span className="font-allo-round text-xs font-extrabold uppercase tracking-wide text-ink-secondary">
-                        Entry Fee
+                        Entrance
                       </span>
                       <span className="font-allo-friendly text-base font-bold text-ink tabular-nums">
                         {isFreeEntry(event.entry_fee)
-                          ? 'Free Admission'
+                          ? 'Free Entrance'
                           : event.entry_fee}
                       </span>
                     </div>

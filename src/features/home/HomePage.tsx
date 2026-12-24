@@ -1,6 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ArrowUpRight, Compass, Plus } from '@phosphor-icons/react';
+import {
+  ArrowUpRight,
+  Clock,
+  Compass,
+  Plus,
+  SpeakerHigh,
+  SpeakerSlash,
+} from '@phosphor-icons/react';
 import { BrandMascot, Button, TactileCard, buttonVariants } from '@/components/ui';
 import { fetchPublishedEvents } from '@/lib/events-api';
 import {
@@ -16,8 +23,13 @@ import {
   matchesWhenFilter,
   type WhenFilter,
 } from '@/lib/manila-time';
-import { isSupabaseConfigured } from '@/lib/supabase';
 import { usePageMeta } from '@/lib/seo';
+import {
+  playOpen,
+  playTap,
+  toggleSoundMuted,
+  useSoundMuted,
+} from '@/lib/sounds';
 import { EventListCard, EventListCardSkeleton } from './EventListCard';
 import { FilterDock } from './FilterDock';
 import { ViewSwitch, type HomeViewMode } from './ViewSwitch';
@@ -26,6 +38,49 @@ const DavaoMapView = lazy(() => import('./DavaoMapView'));
 
 const VALID_WHEN = new Set<string>(WHEN_FILTERS.map((w) => w.value));
 const PAGE_SIZE = 12;
+
+const DAVAO_DATE_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Manila',
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+});
+const DAVAO_TIME_FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Manila',
+  hour: 'numeric',
+  minute: '2-digit',
+  hour12: true,
+});
+
+function formatDavaoNow(now: Date): string {
+  return `${DAVAO_DATE_FMT.format(now)} · ${DAVAO_TIME_FMT.format(now)} PHT`;
+}
+
+function DavaoClockPill() {
+  const [label, setLabel] = useState(() => formatDavaoNow(new Date()));
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setLabel(formatDavaoNow(new Date()));
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  return (
+    <div
+      aria-label={`Current Davao time: ${label}`}
+      className="hidden md:inline-flex items-center gap-1.5 rounded-full border-2 border-border-chunky bg-subtle px-3 py-1.5 font-allo-round text-xs font-extrabold text-ink-secondary tabular-nums whitespace-nowrap"
+    >
+      <Clock
+        size={14}
+        weight="bold"
+        className="shrink-0 text-brand-deep"
+        aria-hidden="true"
+      />
+      <span>{label}</span>
+    </div>
+  );
+}
 
 function parseWhen(raw: string | null): WhenFilter {
   return raw && VALID_WHEN.has(raw) ? (raw as WhenFilter) : 'weekend';
@@ -57,6 +112,7 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<number | null>(null);
+  const soundMuted = useSoundMuted();
   const [searchQuery, setSearchQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const listRef = useRef<HTMLElement | null>(null);
@@ -187,6 +243,7 @@ export function HomePage() {
     searchQuery.trim() !== '';
 
   const handleViewChange = (nextView: HomeViewMode) => {
+    if (nextView !== view) playTap();
     // Open mobile Map with no pin preselected so the Vaul sheet only opens on explicit tap
     setSelectedEventId(null);
     setHoveredEventId(null);
@@ -194,6 +251,7 @@ export function HomePage() {
   };
 
   const clearFilters = () => {
+    playTap();
     setSearchQuery('');
     setSelectedEventId(null);
     const next = new URLSearchParams();
@@ -228,16 +286,26 @@ export function HomePage() {
             </div>
           </Link>
 
+          <DavaoClockPill />
+
           <div className="flex items-center gap-2">
-            {!isSupabaseConfigured ? (
-              <Link
-                to="/admin"
-                title="Using sample Davao data. Open the admin queue preview."
-                className="hidden sm:inline-flex min-h-9 items-center rounded-full border-2 border-border-chunky bg-canvas px-3 font-allo-stamp text-[11px] font-black uppercase text-ink-secondary shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
-              >
-                Sample Data · Admin
-              </Link>
-            ) : null}
+            <button
+              type="button"
+              aria-label={soundMuted ? 'Unmute UI sounds' : 'Mute UI sounds'}
+              aria-pressed={soundMuted}
+              title={soundMuted ? 'Sounds off' : 'Sounds on'}
+              onClick={() => {
+                const nowMuted = toggleSoundMuted();
+                if (!nowMuted) playTap();
+              }}
+              className="inline-flex size-10 cursor-pointer items-center justify-center rounded-xl border-2 border-border-chunky bg-canvas text-ink-secondary shadow-[0_3px_0_var(--color-border-chunky)] transition-[transform,box-shadow,color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-border-chunky)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+            >
+              {soundMuted ? (
+                <SpeakerSlash size={18} weight="bold" aria-hidden="true" />
+              ) : (
+                <SpeakerHigh size={18} weight="bold" aria-hidden="true" />
+              )}
+            </button>
 
             <Link
               to="/submit"
@@ -392,7 +460,10 @@ export function HomePage() {
                     <button
                       key={item.value}
                       type="button"
-                      onClick={() => updateParam('when', item.value)}
+                      onClick={() => {
+                        playTap();
+                        updateParam('when', item.value);
+                      }}
                       className={
                         active
                           ? 'shrink-0 min-h-9 cursor-pointer rounded-full border-2 border-brand-deep bg-brand px-3.5 font-allo-round text-xs font-extrabold text-ink-deep shadow-[0_3px_0_var(--color-brand-deep)] active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-brand-deep)]'
@@ -420,7 +491,10 @@ export function HomePage() {
                   events={filteredEvents}
                   selectedEventId={selectedEventId}
                   hoveredEventId={hoveredEventId}
-                  onSelectEvent={(ev) => setSelectedEventId(ev ? ev.id : null)}
+                  onSelectEvent={(ev) => {
+                    if (ev) playOpen();
+                    setSelectedEventId(ev ? ev.id : null);
+                  }}
                   onHoverEvent={isDesktop ? setHoveredEventId : undefined}
                   onSwitchToList={() => handleViewChange('list')}
                   isDesktopSplit={isDesktop}

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { ShieldCheck } from '@phosphor-icons/react';
 
 declare global {
   interface Window {
@@ -29,7 +28,7 @@ export interface TurnstileWidgetProps {
   onToken: (token: string | null) => void;
 }
 
-/** Lightweight Cloudflare Turnstile mount with clean offline/demo-mode fallback. */
+/** Lightweight Cloudflare Turnstile mount with clean missing-key fallback. */
 export function TurnstileWidget({ onToken }: TurnstileWidgetProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onTokenRef = useRef(onToken);
@@ -92,21 +91,7 @@ export function TurnstileWidget({ onToken }: TurnstileWidgetProps) {
   }, []);
 
   if (!isTurnstileConfigured) {
-    return (
-      <div className="flex items-center gap-2 rounded-2xl border-2 border-border-chunky bg-subtle px-3.5 py-2.5 text-xs font-bold text-ink-secondary">
-        <ShieldCheck
-          size={18}
-          weight="duotone"
-          className="shrink-0 text-brand-deep"
-          aria-hidden="true"
-        />
-        <span>
-          Cloudflare Turnstile anti-spam activates automatically once{' '}
-          <code className="font-allo-crisp">VITE_TURNSTILE_SITE_KEY</code> is
-          set.
-        </span>
-      </div>
-    );
+    return null;
   }
 
   return (

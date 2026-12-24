@@ -10,11 +10,11 @@ import { Link } from 'react-router';
 import {
   ArrowLeft,
   ArrowUpRight,
+  CalendarBlank,
   CheckCircle,
   CloudArrowUp,
   MapPin,
   PaperPlaneTilt,
-  Sparkle,
 } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import {
@@ -34,6 +34,7 @@ import {
 import { submitEventForReview } from '@/lib/events-api';
 import { compressPosterToWebP } from '@/lib/poster-compress';
 import { usePageMeta } from '@/lib/seo';
+import { playError, playSuccess, playTap } from '@/lib/sounds';
 import {
   TurnstileWidget,
   isTurnstileConfigured,
@@ -86,9 +87,7 @@ export function SubmitPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const [submittedMode, setSubmittedMode] = useState<'live' | 'demo' | null>(
-    null,
-  );
+  const [submitted, setSubmitted] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const matchedVenue = matchDavaoVenue(venueName);
@@ -164,7 +163,7 @@ export function SubmitPage() {
 
     setSubmitting(true);
     try {
-      const res = await submitEventForReview({
+      await submitEventForReview({
         title: title.trim(),
         description: description.trim() || undefined,
         category,
@@ -179,11 +178,13 @@ export function SubmitPage() {
         posterPreviewUrl: posterPreview,
         turnstileToken: turnstileToken ?? undefined,
       });
-      setSubmittedMode(res.mode);
+      setSubmitted(true);
+      playSuccess();
       toast.success('Event sent to the Davao review queue!');
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'Submission failed. Please retry.';
+      playError();
       setFormError(msg);
       toast.error(msg);
     } finally {
@@ -215,7 +216,7 @@ export function SubmitPage() {
       </header>
 
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-4 py-5 pb-12 lg:max-w-5xl lg:px-6 lg:py-8">
-        {submittedMode ? (
+        {submitted ? (
           <TactileCard
             padding="lg"
             className="mx-auto flex w-full max-w-md flex-col items-center gap-4 text-center"
@@ -259,9 +260,8 @@ export function SubmitPage() {
                 Sent for review
               </h2>
               <p className="text-sm text-ink-secondary">
-                {submittedMode === 'demo'
-                  ? 'Saved to the local sample queue. Open /admin to approve it and see it on the map.'
-                  : 'A local moderator will check the poster and map pin before publishing.'}
+                A local moderator will check the poster and map pin before
+                publishing.
               </p>
             </div>
             <div
@@ -279,13 +279,6 @@ export function SubmitPage() {
                   Back to Events
                 </Button>
               </Link>
-              {submittedMode === 'demo' ? (
-                <Link to="/admin" className="flex-1">
-                  <Button variant="secondary" fullWidth>
-                    Open Admin Queue
-                  </Button>
-                </Link>
-              ) : null}
             </div>
           </TactileCard>
         ) : (
@@ -399,7 +392,7 @@ export function SubmitPage() {
             <section className="flex flex-col gap-3.5 rounded-[20px] border-2 border-border-chunky bg-subtle p-4 shadow-[0_4px_0_var(--color-border-chunky)] lg:bg-canvas lg:p-5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
-                  <Sparkle
+                  <CalendarBlank
                     size={18}
                     weight="duotone"
                     className="text-brand-deep"
@@ -495,7 +488,7 @@ export function SubmitPage() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="flex flex-col gap-1">
                   <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
-                    Starts (Davao / PH Time)
+                    Starts
                   </span>
                   <Input
                     type="datetime-local"
@@ -506,7 +499,7 @@ export function SubmitPage() {
                 </label>
                 <label className="flex flex-col gap-1">
                   <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
-                    Ends · Auto-Expires (PH Time)
+                    Ends
                   </span>
                   <Input
                     type="datetime-local"
@@ -517,32 +510,58 @@ export function SubmitPage() {
                 </label>
               </div>
               <p className="-mt-1.5 font-allo-friendly text-xs text-ink-secondary">
-                Your listing stays up until this end date and time, then hides
-                automatically. For multi-day runs, enter the opening and closing
-                dates.
+                Davao time (PHT). Multi-day event? Pick the first and last day.
+                Listings hide automatically once they end.
               </p>
 
-              <label className="flex flex-col gap-1">
-                <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
-                  Entry Fee
-                </span>
-                <Input
-                  type="text"
-                  value={entryFee}
-                  onChange={(e) => setEntryFee(e.target.value)}
-                  placeholder="Free or ₱150"
-                />
-              </label>
+              <div className="flex flex-col gap-1.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
+                    Entrance Fee
+                  </span>
+                  <Input
+                    type="text"
+                    value={entryFee}
+                    onChange={(e) => setEntryFee(e.target.value)}
+                    placeholder="Free, ₱150, or Ticketed"
+                  />
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['Free', '₱100', '₱250', 'Ticketed'] as const).map(
+                    (preset) => {
+                      const active =
+                        entryFee.trim().toLowerCase() === preset.toLowerCase();
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            playTap();
+                            setEntryFee(preset);
+                          }}
+                          className={
+                            active
+                              ? 'min-h-8 cursor-pointer rounded-full border-2 border-brand-deep bg-brand px-3 font-allo-round text-xs font-extrabold text-ink-deep shadow-[0_2px_0_var(--color-brand-deep)] active:translate-y-[1px] active:shadow-none'
+                              : 'min-h-8 cursor-pointer rounded-full border-2 border-border-chunky bg-canvas px-3 font-allo-round text-xs font-extrabold text-ink-secondary shadow-[0_2px_0_var(--color-border-chunky)] [@media(hover:hover)_and_(pointer:fine)]:hover:text-ink active:translate-y-[1px] active:shadow-none'
+                          }
+                        >
+                          {preset}
+                        </button>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
 
               <label className="flex flex-col gap-1">
                 <span className="font-allo-round text-xs font-extrabold text-ink-secondary">
-                  Short Description &amp; Showtimes (optional)
+                  Caption or Showtimes (optional)
                 </span>
                 <Textarea
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   maxLength={400}
-                  placeholder="What can people expect? Include varying showtimes if multi-day (e.g. Tue–Fri 8 PM, Weekends 4:30 & 8 PM)."
+                  placeholder="Paste your FB/IG caption or key details (e.g. Tue–Fri 8 PM, Weekends 4:30 & 8 PM). We'll tidy it up before publishing."
                 />
               </label>
             </section>

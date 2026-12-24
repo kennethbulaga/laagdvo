@@ -1,4 +1,4 @@
--- LaagDVO initial Davao seed data (9 real local staples + holiday/upcoming happenings)
+-- LaagDVO initial Davao seed data (10 real local staples + holiday/upcoming happenings)
 -- Safe to re-run: ON CONFLICT (slug) DO NOTHING.
 
 insert into public.events (

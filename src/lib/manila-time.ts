@@ -5,6 +5,7 @@ export const WHEN_FILTERS = [
   { value: 'today', label: 'Today' },
   { value: 'weekend', label: 'This Weekend' },
   { value: 'ongoing', label: 'Ongoing' },
+  { value: 'upcoming', label: 'Upcoming' },
   { value: 'recurring', label: 'Recurring' },
 ] as const;
 
@@ -93,6 +94,12 @@ export function matchesWhenFilter(
     return startMs <= nowMs && endMs >= nowMs;
   }
 
+  if (when === 'upcoming') {
+    if (event.is_recurring) return false;
+    const todayWindow = getManilaWindow('today', nowMs);
+    return startMs > todayWindow.endMs;
+  }
+
   const window = getManilaWindow(when, nowMs);
   if (event.is_recurring) {
     const days = event.recurrence_days ?? [];
@@ -101,6 +108,19 @@ export function matchesWhenFilter(
 
   // Interval overlap: multi-day events remain visible on Day 2+
   return startMs <= window.endMs && endMs >= window.startMs;
+}
+
+export type PinPriorityTier = 'active' | 'upcoming' | 'recurring';
+
+/** 3-tier map pin hierarchy: happening now / within 7 days > far-future upcoming > recurring staples. */
+export function getPinPriorityTier(
+  event: Pick<EventRecord, 'start_at' | 'end_at' | 'is_recurring'>,
+  nowMs: number = Date.now(),
+): PinPriorityTier {
+  if (event.is_recurring) return 'recurring';
+  const startMs = Date.parse(event.start_at);
+  if (startMs > nowMs + 7 * DAY_MS) return 'upcoming';
+  return 'active';
 }
 
 export function isFreeEntry(entryFee: string): boolean {

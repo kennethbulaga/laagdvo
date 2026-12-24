@@ -85,6 +85,7 @@ function makeSlug(title: string): string {
 function decodeDataUrl(
   dataUrl: string,
 ): { bytes: Uint8Array; mime: string; ext: string } | null {
+  if (dataUrl.length > 3_000_000) return null;
   const match = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(
     dataUrl,
   );
@@ -93,7 +94,12 @@ function decodeDataUrl(
   const ext = ALLOWED_MIMES[mime];
   if (!ext) return null;
 
-  const bin = atob(match[2]);
+  let bin: string;
+  try {
+    bin = atob(match[2]);
+  } catch {
+    return null;
+  }
   if (bin.length === 0 || bin.length > MAX_POSTER_BYTES) return null;
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) {

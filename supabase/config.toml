@@ -1,0 +1,7 @@
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+[functions.submit-event]
+# Public /submit endpoint uses Cloudflare Turnstile + sb_publishable_* (not a user JWT)
+verify_jwt = false

@@ -46,6 +46,9 @@ create table public.events (
   updated_at timestamptz not null default now(),
   constraint valid_date_range check (end_at >= start_at),
   constraint valid_source_url check (source_url ~ '^https://'),
+  constraint valid_poster_url check (
+    poster_url is null or poster_url ~ '^https://'
+  ),
   constraint valid_davao_coords check (
     (lat is null and lng is null)
     or (lat between 6.95 and 7.40 and lng between 125.25 and 125.85)
@@ -79,20 +82,21 @@ create trigger trg_events_updated_at
   for each row
   execute function public.set_updated_at();
 
--- Partial indexes for active public queries (omit redundant status column from index key)
+-- Partial indexes matching actual public, admin, and Edge Function queries
 create index idx_events_published_dates
   on public.events (end_at, start_at)
   where status = 'published';
 
-create index idx_events_published_recurring
-  on public.events (area)
-  where status = 'published' and is_recurring = true;
-
-create index idx_events_published_area
-  on public.events (area)
+create index idx_events_published_sort
+  on public.events (is_recurring, start_at)
   where status = 'published';
 
--- Explicit Data API grants (safe even if automatic table exposure is disabled)
+create index idx_events_active_source_url
+  on public.events (source_url)
+  where status in ('pending', 'published');
+
+-- Explicit Data API grants (revoke default public-schema privileges first for least privilege)
+revoke all on public.events from anon, authenticated;
 grant select on public.events to anon;
 grant select, insert, update, delete on public.events to authenticated;
 
@@ -102,18 +106,20 @@ alter table public.events enable row level security;
 create policy "Public can read active published events"
   on public.events
   for select
-  to anon, authenticated
+  to anon
   using (
     status = 'published'
     and (end_at >= now() or is_recurring = true)
   );
 
-create policy "Admin can read all events"
+-- Single SELECT policy for authenticated avoids multiple_permissive_policies advisor warning
+create policy "Authenticated can read published or admin all events"
   on public.events
   for select
   to authenticated
   using (
-    (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    (status = 'published' and (end_at >= now() or is_recurring = true))
+    or ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 create policy "Admin can insert events"
@@ -121,7 +127,7 @@ create policy "Admin can insert events"
   for insert
   to authenticated
   with check (
-    (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 create policy "Admin can update events"
@@ -129,10 +135,10 @@ create policy "Admin can update events"
   for update
   to authenticated
   using (
-    (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   )
   with check (
-    (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 create policy "Admin can delete events"
@@ -140,7 +146,7 @@ create policy "Admin can delete events"
   for delete
   to authenticated
   using (
-    (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 -- Storage: public-read posters bucket (2 MB max, WebP/JPEG/PNG only; writes via Edge Function or admin)
@@ -158,20 +164,25 @@ set
   file_size_limit = excluded.file_size_limit,
   allowed_mime_types = excluded.allowed_mime_types;
 
-create policy "Public can view event posters"
+-- Public bucket serves direct /object/public/posters/* URLs without a SELECT policy.
+-- Keep storage.objects SELECT admin-only so anon cannot list() pending event posters,
+-- while still enabling admin upsert (INSERT + SELECT + UPDATE) and reject cleanup (DELETE).
+create policy "Admin can view event posters"
   on storage.objects
   for select
-  to anon, authenticated
-  using (bucket_id = 'posters');
+  to authenticated
+  using (
+    bucket_id = 'posters'
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
+  );
 
--- Admin Storage policies (INSERT + SELECT + UPDATE enables upsert; DELETE enables reject cleanup)
 create policy "Admin can upload event posters"
   on storage.objects
   for insert
   to authenticated
   with check (
     bucket_id = 'posters'
-    and (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 create policy "Admin can update event posters"
@@ -180,11 +191,11 @@ create policy "Admin can update event posters"
   to authenticated
   using (
     bucket_id = 'posters'
-    and (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   )
   with check (
     bucket_id = 'posters'
-    and (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );
 
 create policy "Admin can delete event posters"
@@ -193,5 +204,5 @@ create policy "Admin can delete event posters"
   to authenticated
   using (
     bucket_id = 'posters'
-    and (select auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+    and ((select auth.jwt()) -> 'app_metadata' ->> 'role') = 'admin'
   );

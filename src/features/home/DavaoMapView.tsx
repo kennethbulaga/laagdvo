@@ -29,7 +29,12 @@ import {
   type EventCategory,
   type EventRecord,
 } from '@/lib/events-schema';
-import { formatEventSchedule, isFreeEntry } from '@/lib/manila-time';
+import {
+  formatEventSchedule,
+  getPinPriorityTier,
+  isFreeEntry,
+  type PinPriorityTier,
+} from '@/lib/manila-time';
 
 setWorkerUrl(workerUrl);
 
@@ -133,6 +138,12 @@ function createPinElement(event: EventRecord): {
   return { root, label, circle, shadow };
 }
 
+const TIER_RANK: Record<PinPriorityTier, number> = {
+  recurring: 0,
+  upcoming: 1,
+  active: 2,
+};
+
 function applyPinVisualState(
   parts: {
     root: HTMLButtonElement;
@@ -142,22 +153,34 @@ function applyPinVisualState(
   },
   isSelected: boolean,
   isHovered: boolean,
+  tier: PinPriorityTier,
 ): void {
   const active = isSelected || isHovered;
+  const baseZ = tier === 'active' ? '25' : tier === 'upcoming' ? '15' : '10';
+  const baseScale =
+    tier === 'active'
+      ? 'scale(1)'
+      : tier === 'upcoming'
+        ? 'scale(0.9)'
+        : 'scale(0.88)';
+  const baseOpacity =
+    tier === 'active' ? '1' : tier === 'upcoming' ? '0.84' : '0.9';
+
   parts.root.setAttribute('aria-pressed', String(isSelected));
-  parts.root.style.zIndex = isSelected ? '35' : isHovered ? '25' : '10';
+  parts.root.style.zIndex = isSelected ? '45' : isHovered ? '35' : baseZ;
+  parts.root.style.opacity = active ? '1' : baseOpacity;
   parts.label.style.display = active ? 'inline-block' : 'none';
   parts.circle.style.transform = isSelected
     ? 'scale(1.22)'
     : isHovered
       ? 'scale(1.12)'
-      : 'scale(1)';
+      : baseScale;
   parts.circle.style.boxShadow = isSelected
     ? '0 0 0 4px #ffffff, 0 0 0 8px #ffc800'
     : isHovered
       ? '0 0 0 3px #ffffff, 0 0 0 6px #2b2b2b'
       : '0 0 0 3px #ffffff';
-  parts.shadow.style.width = active ? '28px' : '22px';
+  parts.shadow.style.width = active ? '28px' : tier === 'active' ? '22px' : '18px';
 }
 
 export interface DavaoMapViewProps {
@@ -187,6 +210,7 @@ export default function DavaoMapView({
       {
         marker: Marker;
         parts: ReturnType<typeof createPinElement>;
+        tier: PinPriorityTier;
       }
     >
   >(new Map());
@@ -288,7 +312,13 @@ export default function DavaoMapView({
     markersRef.current.forEach(({ marker }) => marker.remove());
     markersRef.current.clear();
 
-    for (const event of pinnedEvents) {
+    // Mount in ascending priority: recurring -> far-future upcoming -> happening now / within 7 days
+    const nowMs = Date.now();
+    const orderedPins = [...pinnedEvents]
+      .map((event) => ({ event, tier: getPinPriorityTier(event, nowMs) }))
+      .sort((a, b) => TIER_RANK[a.tier] - TIER_RANK[b.tier]);
+
+    for (const { event, tier } of orderedPins) {
       const parts = createPinElement(event);
       parts.root.addEventListener('mouseenter', () => {
         onHoverRef.current?.(event.id);
@@ -308,18 +338,23 @@ export default function DavaoMapView({
       const marker = new Marker({ element: parts.root, anchor: 'bottom' })
         .setLngLat([event.lng, event.lat])
         .addTo(map);
-      markersRef.current.set(event.id, { marker, parts });
+      markersRef.current.set(event.id, {
+        marker,
+        parts,
+        tier,
+      });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pinnedIdsKey]);
 
   // Update pin scale, halo, label, and z-index in place on hover/select without rebuilding DOM
   useEffect(() => {
-    markersRef.current.forEach(({ parts }, id) => {
+    markersRef.current.forEach(({ parts, tier }, id) => {
       applyPinVisualState(
         parts,
         id === selectedEventId,
         id === hoveredEventId,
+        tier,
       );
     });
   }, [selectedEventId, hoveredEventId, pinnedIdsKey]);
