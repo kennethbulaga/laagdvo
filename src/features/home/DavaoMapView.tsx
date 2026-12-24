@@ -4,10 +4,12 @@ import {
   ArrowRight,
   Crosshair,
   MapPin,
+  NavigationArrow,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
 import {
+  GeolocateControl,
   LngLatBounds,
   Map as MapLibreMap,
   Marker,
@@ -16,16 +18,19 @@ import {
 } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import { toast } from 'sonner';
 import { Drawer } from 'vaul';
 import {
   Button,
   CategoryChip,
   EventPoster,
   StickerBadge,
+  buttonVariants,
 } from '@/components/ui';
 import {
   EVENT_AREA_LABELS,
   DAVAO_BOUNDS,
+  buildGoogleMapsDirectionsHref,
   type EventCategory,
   type EventRecord,
 } from '@/lib/events-schema';
@@ -246,6 +251,17 @@ export default function DavaoMapView({
     });
 
     map.addControl(new NavigationControl({ showCompass: false }), 'top-right');
+    const geolocate = new GeolocateControl({
+      positionOptions: { enableHighAccuracy: true },
+      fitBoundsOptions: { maxZoom: 15 },
+      trackUserLocation: true,
+    });
+    geolocate.on('error', () => {
+      toast.error(
+        'Could not get your location. Check browser location permissions (requires HTTPS).',
+      );
+    });
+    map.addControl(geolocate, 'top-right');
     map.on('click', () => {
       onSelectRef.current(null);
     });
@@ -417,13 +433,13 @@ export default function DavaoMapView({
         </span>
       </div>
 
-      {/* Solid Recenter Davao button under top-right MapLibre zoom controls */}
+      {/* Solid Recenter Davao button under top-right MapLibre zoom & geolocate controls */}
       <button
         type="button"
         onClick={handleRecenter}
         title="Recenter Davao map"
         aria-label="Recenter Davao map"
-        className="absolute right-[10px] top-[76px] z-10 inline-flex size-[30px] cursor-pointer items-center justify-center rounded-lg border-2 border-border-chunky bg-canvas text-ink shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+        className="absolute right-[10px] top-[116px] z-10 inline-flex size-[30px] cursor-pointer items-center justify-center rounded-lg border-2 border-border-chunky bg-canvas text-ink shadow-[0_2px_0_var(--color-border-chunky)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-subtle active:translate-y-[1px] active:shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
       >
         <Crosshair size={16} weight="bold" aria-hidden="true" />
       </button>
@@ -560,14 +576,27 @@ function SelectedEventPreviewCard({
         </div>
       </div>
 
-      <Link
-        to={`/events/${event.slug}`}
-        data-vaul-no-drag
-        className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border-2 border-brand-deep bg-brand px-5 font-allo-round text-base font-extrabold text-ink-deep shadow-[0_4px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-light active:translate-y-[3px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
-      >
-        <span>View Details</span>
-        <ArrowRight size={18} weight="bold" aria-hidden="true" />
-      </Link>
+      <div className="flex items-center gap-2.5">
+        <a
+          href={buildGoogleMapsDirectionsHref(event)}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-vaul-no-drag
+          aria-label={`Get directions to ${event.venue_name}`}
+          className={buttonVariants({ variant: 'secondary', size: 'lg' })}
+        >
+          <NavigationArrow size={18} weight="bold" aria-hidden="true" />
+          <span>Directions</span>
+        </a>
+        <Link
+          to={`/events/${event.slug}`}
+          data-vaul-no-drag
+          className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl border-2 border-brand-deep bg-brand px-5 font-allo-round text-base font-extrabold text-ink-deep shadow-[0_4px_0_var(--color-brand-deep)] transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)] [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-light active:translate-y-[3px] active:shadow-[0_1px_0_var(--color-brand-deep)] motion-reduce:transition-none motion-reduce:active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf"
+        >
+          <span>View Details</span>
+          <ArrowRight size={18} weight="bold" aria-hidden="true" />
+        </Link>
+      </div>
     </article>
   );
 }

@@ -40,6 +40,44 @@ export interface FilterDockProps {
 const ALL_AREAS = EventAreaSchema.options;
 const ALL_CATEGORIES = EventCategorySchema.options;
 
+export interface WhenFilterPillsProps {
+  when: WhenFilter;
+  onChange: (when: WhenFilter) => void;
+}
+
+export function WhenFilterPills({ when, onChange }: WhenFilterPillsProps) {
+  return (
+    <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap">
+      {WHEN_FILTERS.map((item) => {
+        const active = when === item.value;
+        return (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => {
+              playTap();
+              onChange(item.value);
+            }}
+            className={cn(
+              'inline-flex shrink-0 cursor-pointer items-center justify-center min-h-10 rounded-full border-2 px-3.5 py-1.5 lg:px-3',
+              'font-allo-round text-sm lg:text-[13px] font-extrabold whitespace-nowrap',
+              'transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)]',
+              'active:translate-y-[2px] motion-reduce:transition-none motion-reduce:active:translate-y-0',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-1',
+              active
+                ? 'bg-brand border-brand-deep text-ink-deep shadow-[0_3px_0_var(--color-brand-deep)] active:shadow-[0_1px_0_var(--color-brand-deep)]'
+                : 'bg-canvas border-border-chunky text-ink shadow-[0_3px_0_var(--color-border-chunky)] active:shadow-[0_1px_0_var(--color-border-chunky)] [@media(hover:hover)_and_(pointer:fine)]:hover:border-border-hover',
+            )}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function FilterDock({
   when,
   area,
@@ -60,37 +98,10 @@ export function FilterDock({
   return (
     <section
       aria-label="Filter Davao events"
-      className="border-b-2 border-border-chunky bg-canvas px-4 py-3.5 flex flex-col gap-3"
+      className="border-b-2 border-border-chunky bg-canvas px-4 py-2.5 lg:py-3.5 flex flex-col gap-2 lg:gap-3"
     >
       {/* Time Pills: edge-bleed horizontal scroll on mobile, clean wrap on desktop */}
-      <div className="-mx-4 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 pb-1 pt-0.5 sm:mx-0 sm:overflow-visible sm:px-0 sm:flex-wrap">
-        {WHEN_FILTERS.map((item) => {
-          const active = when === item.value;
-          return (
-            <button
-              key={item.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                playTap();
-                onWhenChange(item.value);
-              }}
-              className={cn(
-                'inline-flex shrink-0 cursor-pointer items-center justify-center min-h-10 rounded-full border-2 px-3.5 py-1.5 lg:px-3',
-                'font-allo-round text-sm lg:text-[13px] font-extrabold whitespace-nowrap',
-                'transition-[transform,box-shadow,background-color] duration-120 ease-[var(--ease-tactile)]',
-                'active:translate-y-[2px] motion-reduce:transition-none motion-reduce:active:translate-y-0',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-1',
-                active
-                  ? 'bg-brand border-brand-deep text-ink-deep shadow-[0_3px_0_var(--color-brand-deep)] active:shadow-[0_1px_0_var(--color-brand-deep)]'
-                  : 'bg-canvas border-border-chunky text-ink shadow-[0_3px_0_var(--color-border-chunky)] active:shadow-[0_1px_0_var(--color-border-chunky)] [@media(hover:hover)_and_(pointer:fine)]:hover:border-border-hover',
-              )}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <WhenFilterPills when={when} onChange={onWhenChange} />
 
       {/* Quick search input (client-side filter, '/' shortcut on desktop) */}
       <div className="relative flex items-center">
@@ -171,7 +182,7 @@ export function FilterDock({
       </div>
 
       {/* 6 Category Medallions: edge-bleed padding prevents active ring clipping on Market */}
-      <div className="-mx-4 flex items-start gap-3 overflow-x-auto no-scrollbar scroll-fade-x px-5 py-2 sm:mx-0 sm:grid sm:grid-cols-6 sm:gap-1.5 sm:overflow-visible sm:px-1">
+      <div className="-mx-4 flex items-start gap-2.5 overflow-x-auto no-scrollbar scroll-fade-x px-4 py-1.5 lg:py-2 sm:mx-0 sm:grid sm:grid-cols-6 sm:gap-1.5 sm:overflow-visible sm:px-1">
         {ALL_CATEGORIES.map((cat) => {
           const active = category === cat;
           const dimmed = category !== 'all' && !active;
@@ -186,7 +197,7 @@ export function FilterDock({
                 onCategoryChange(active ? 'all' : cat);
               }}
               className={cn(
-                'group flex shrink-0 cursor-pointer flex-col items-center gap-1.5 rounded-2xl p-0.5',
+                'group flex shrink-0 cursor-pointer flex-col items-center gap-1 lg:gap-1.5 rounded-2xl p-0.5',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-1',
                 dimmed && 'opacity-50',
               )}

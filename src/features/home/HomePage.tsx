@@ -1,14 +1,19 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  ArrowUpRight,
   Clock,
   Compass,
   Plus,
   SpeakerHigh,
   SpeakerSlash,
 } from '@phosphor-icons/react';
-import { BrandMascot, Button, TactileCard, buttonVariants } from '@/components/ui';
+import {
+  BrandMascot,
+  Button,
+  SiteFooter,
+  TactileCard,
+  buttonVariants,
+} from '@/components/ui';
 import { fetchPublishedEvents } from '@/lib/events-api';
 import {
   EVENT_AREA_LABELS,
@@ -31,7 +36,7 @@ import {
   useSoundMuted,
 } from '@/lib/sounds';
 import { EventListCard, EventListCardSkeleton } from './EventListCard';
-import { FilterDock } from './FilterDock';
+import { FilterDock, WhenFilterPills } from './FilterDock';
 import { ViewSwitch, type HomeViewMode } from './ViewSwitch';
 
 const DavaoMapView = lazy(() => import('./DavaoMapView'));
@@ -247,6 +252,9 @@ export function HomePage() {
     // Open mobile Map with no pin preselected so the Vaul sheet only opens on explicit tap
     setSelectedEventId(null);
     setHoveredEventId(null);
+    if (!isDesktop && nextView === 'map') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
     updateParam('view', nextView);
   };
 
@@ -346,7 +354,7 @@ export function HomePage() {
 
           <main
             ref={listRef}
-            className="flex-1 bg-subtle px-4 py-4 pb-28 lg:overflow-y-auto lg:pb-8 tactile-scroller flex flex-col gap-3.5"
+            className="flex-1 bg-subtle px-4 py-3 lg:py-4 pb-28 lg:overflow-y-auto lg:pb-8 tactile-scroller flex flex-col gap-3 lg:gap-3.5"
           >
             {error ? (
               <TactileCard padding="md" className="border-danger bg-danger-pale">
@@ -426,18 +434,7 @@ export function HomePage() {
               </>
             )}
 
-            <footer className="mt-auto pt-3 pb-1 text-center font-allo-friendly text-xs text-ink-muted">
-              Developed by{' '}
-              <a
-                href="https://kennethbulaga.co/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
-              >
-                <span>Kenneth Bulaga</span>
-                <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
-              </a>
-            </footer>
+            <SiteFooter className="pt-3 pb-1" />
           </main>
         </div>
 
@@ -452,29 +449,11 @@ export function HomePage() {
         >
           {/* Compact mobile-only filter bar on top of Map View */}
           {view === 'map' ? (
-            <div className="shrink-0 border-b-2 border-border-chunky bg-canvas px-3 py-2 lg:hidden">
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar scroll-fade-x pb-0.5">
-                {WHEN_FILTERS.map((item) => {
-                  const active = when === item.value;
-                  return (
-                    <button
-                      key={item.value}
-                      type="button"
-                      onClick={() => {
-                        playTap();
-                        updateParam('when', item.value);
-                      }}
-                      className={
-                        active
-                          ? 'shrink-0 min-h-9 cursor-pointer rounded-full border-2 border-brand-deep bg-brand px-3.5 font-allo-round text-xs font-extrabold text-ink-deep shadow-[0_3px_0_var(--color-brand-deep)] active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-brand-deep)]'
-                          : 'shrink-0 min-h-9 cursor-pointer rounded-full border-2 border-border-chunky bg-canvas px-3.5 font-allo-round text-xs font-extrabold text-ink shadow-[0_3px_0_var(--color-border-chunky)] active:translate-y-[2px] active:shadow-[0_1px_0_var(--color-border-chunky)]'
-                      }
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="shrink-0 border-b-2 border-border-chunky bg-canvas px-4 py-2.5 lg:hidden">
+              <WhenFilterPills
+                when={when}
+                onChange={(w) => updateParam('when', w)}
+              />
             </div>
           ) : null}
 

@@ -6,6 +6,7 @@ import {
   EventRecordSchema,
   ExtractedEventSchema,
   HttpsUrlSchema,
+  buildGoogleMapsDirectionsHref,
   matchDavaoVenue,
   parseDavaoGoogleMapsCoords,
 } from '@/lib/events-schema';
@@ -89,6 +90,28 @@ describe('events-schema & Davao geo parsing', () => {
     expect(
       parseDavaoGoogleMapsCoords('https://maps.app.goo.gl/abc123'),
     ).toBeNull();
+  });
+
+  it('builds Google Maps directions URLs from coordinates or venue fallback', () => {
+    expect(
+      buildGoogleMapsDirectionsHref({
+        lat: 7.0718,
+        lng: 125.6123,
+        venue_name: 'Roxas Night Market',
+        area: 'downtown-poblacion',
+      }),
+    ).toBe('https://www.google.com/maps/dir/?api=1&destination=7.0718,125.6123');
+
+    expect(
+      buildGoogleMapsDirectionsHref({
+        lat: null,
+        lng: null,
+        venue_name: 'Rizal Park',
+        area: 'downtown-poblacion',
+      }),
+    ).toBe(
+      'https://www.google.com/maps/dir/?api=1&destination=Rizal%20Park%2C%20Downtown%20%2F%20Poblacion%2C%20Davao%20City',
+    );
   });
 
   it('enforces https URLs and chronological event bounds in schemas', () => {

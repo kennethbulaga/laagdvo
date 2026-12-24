@@ -198,3 +198,16 @@ export function parseDavaoGoogleMapsCoords(
 
   return { lat, lng };
 }
+
+/** Builds a 1-tap Google Maps turn-by-turn directions URL for a Davao event. */
+export function buildGoogleMapsDirectionsHref(
+  event: Pick<EventRecord, 'lat' | 'lng' | 'venue_name' | 'area'>,
+): string {
+  const destination =
+    event.lat !== null && event.lng !== null
+      ? `${event.lat},${event.lng}`
+      : encodeURIComponent(
+          `${event.venue_name}, ${EVENT_AREA_LABELS[event.area]}, Davao City`,
+        );
+  return `https://www.google.com/maps/dir/?api=1&destination=${destination}`;
+}

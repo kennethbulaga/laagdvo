@@ -4,7 +4,6 @@ import { Link, useParams } from 'react-router';
 import {
   ArrowLeft,
   ArrowSquareOut,
-  ArrowUpRight,
   CalendarBlank,
   MagnifyingGlassPlus,
   MapPin,
@@ -19,12 +18,17 @@ import {
   Button,
   CategoryChip,
   EventPoster,
+  SiteFooter,
   StickerBadge,
   TactileCard,
   buttonVariants,
 } from '@/components/ui';
 import { fetchEventBySlug } from '@/lib/events-api';
-import { EVENT_AREA_LABELS, type EventRecord } from '@/lib/events-schema';
+import {
+  EVENT_AREA_LABELS,
+  buildGoogleMapsDirectionsHref,
+  type EventRecord,
+} from '@/lib/events-schema';
 import {
   formatEventSchedule,
   getEventExpiryInfo,
@@ -32,16 +36,6 @@ import {
   isFreeEntry,
 } from '@/lib/manila-time';
 import { usePageMeta } from '@/lib/seo';
-
-function buildGoogleMapsHref(event: EventRecord): string {
-  if (event.lat !== null && event.lng !== null) {
-    return `https://www.google.com/maps/search/?api=1&query=${event.lat},${event.lng}`;
-  }
-  const query = encodeURIComponent(
-    `${event.venue_name}, ${EVENT_AREA_LABELS[event.area]}, Davao City`,
-  );
-  return `https://www.google.com/maps/search/?api=1&query=${query}`;
-}
 
 export function EventDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -389,7 +383,7 @@ export function EventDetailPage() {
                 {/* Primary & Secondary Action CTAs */}
                 <div className="flex flex-col gap-3 sm:grid sm:grid-cols-2">
                   <a
-                    href={buildGoogleMapsHref(event)}
+                    href={buildGoogleMapsDirectionsHref(event)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className={buttonVariants({
@@ -399,7 +393,7 @@ export function EventDetailPage() {
                     })}
                   >
                     <NavigationArrow size={20} weight="bold" aria-hidden="true" />
-                    <span>Open in Google Maps</span>
+                    <span>Get Directions</span>
                   </a>
 
                   <a
@@ -421,18 +415,7 @@ export function EventDetailPage() {
           </div>
         )}
 
-        <footer className="mt-auto pt-6 text-center font-allo-friendly text-xs text-ink-muted">
-          Developed by{' '}
-          <a
-            href="https://kennethbulaga.co/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
-          >
-            <span>Kenneth Bulaga</span>
-            <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
-          </a>
-        </footer>
+        <SiteFooter className="pt-6" />
       </main>
 
       {/* Native Top-Layer Poster Zoom Dialog with light-dismiss (closedby="any") */}

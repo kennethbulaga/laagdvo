@@ -9,7 +9,6 @@ import {
 import { Link } from 'react-router';
 import {
   ArrowLeft,
-  ArrowUpRight,
   CalendarBlank,
   CheckCircle,
   CloudArrowUp,
@@ -27,6 +26,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  SiteFooter,
   TactileCard,
   Textarea,
   buttonVariants,
@@ -306,7 +306,7 @@ export function SubmitPage() {
                   }}
                   onDragLeave={() => setDragging(false)}
                   onDrop={onDrop}
-                  className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed p-6 text-center transition-colors lg:min-h-[320px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf ${
+                  className={`flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors lg:gap-2.5 lg:p-6 lg:min-h-[320px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf ${
                     dragging
                       ? 'border-gulf bg-gulf-pale'
                       : 'border-brand-deep/70 bg-brand-pale/60 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-brand-pale'
@@ -598,18 +598,7 @@ export function SubmitPage() {
           </form>
         )}
 
-        <footer className="mt-auto pt-4 text-center font-allo-friendly text-xs text-ink-muted">
-          Developed by{' '}
-          <a
-            href="https://kennethbulaga.co/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-0.5 font-semibold text-ink-secondary underline decoration-border-hover underline-offset-2 transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf rounded-sm"
-          >
-            <span>Kenneth Bulaga</span>
-            <ArrowUpRight size={12} weight="bold" aria-hidden="true" />
-          </a>
-        </footer>
+        <SiteFooter className="pt-4" />
       </main>
     </div>
   );

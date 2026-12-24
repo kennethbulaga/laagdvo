@@ -19,6 +19,7 @@ export {
   SelectTrigger,
   SelectValue,
 } from './select';
+export { SiteFooter } from './site-footer';
 export {
   StickerBadge,
   stickerBadgeVariants,
