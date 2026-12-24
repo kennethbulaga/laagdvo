@@ -37,6 +37,20 @@ import {
 } from '@/lib/manila-time';
 import { buildEventJsonLd, usePageMeta } from '@/lib/seo';
 
+function splitDescriptionParagraphs(text: string): string[] {
+  const blocks = text
+    .split(/\n+/)
+    .map((b) => b.trim())
+    .filter(Boolean);
+  if (blocks.length > 1) return blocks;
+  const single = blocks[0];
+  if (!single || single.length < 120) return blocks;
+  const sentences = single.split(
+    /(?<=[.!?])(?<!\b(?:Brgy|St|Rd|Ave|Inc|Dr|Mr|Ms|No)\.)\s+(?=[A-Z₱"'])/,
+  );
+  return sentences.map((s) => s.trim()).filter(Boolean);
+}
+
 export function EventDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const [event, setEvent] = useState<EventRecord | null>(() =>
@@ -319,12 +333,6 @@ export function EventDetailPage() {
                 <h1 className="font-allo-round text-2xl font-black leading-tight text-ink text-balance lg:text-3xl">
                   {event.title}
                 </h1>
-
-                {event.description ? (
-                  <p className="font-allo-friendly text-base leading-relaxed text-ink-secondary text-pretty">
-                    {event.description}
-                  </p>
-                ) : null}
               </section>
 
               {/* Support 2: Structured Medallion Info Card + CTAs (settles together) */}
@@ -429,6 +437,26 @@ export function EventDetailPage() {
                     <span>View Source Post</span>
                   </a>
                 </div>
+
+                {event.description ? (
+                  <TactileCard padding="lg" className="flex flex-col gap-2.5">
+                    <h2 className="font-allo-round text-xs font-extrabold uppercase tracking-wide text-ink-secondary">
+                      About
+                    </h2>
+                    <div className="flex max-w-[65ch] flex-col gap-2.5">
+                      {splitDescriptionParagraphs(event.description).map(
+                        (paragraph, idx) => (
+                          <p
+                            key={idx}
+                            className="whitespace-pre-line font-allo-friendly text-[15px] leading-relaxed text-ink-secondary text-pretty"
+                          >
+                            {paragraph}
+                          </p>
+                        ),
+                      )}
+                    </div>
+                  </TactileCard>
+                ) : null}
               </div>
             </div>
           </div>

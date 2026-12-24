@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  comparePublishedByProximity,
   formatEventSchedule,
   getEventExpiryInfo,
   getManilaWallParts,
@@ -149,5 +150,74 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
     expect(isFreeEntry('Free')).toBe(true);
     expect(isFreeEntry('  free admission ')).toBe(true);
     expect(isFreeEntry('PHP 250')).toBe(false);
+  });
+
+  it('orders published events by proximity: ongoing -> upcoming -> recurring -> expired', () => {
+    const nowMs = Date.parse('2026-12-24T12:00:00+08:00');
+    const list = [
+      {
+        title: 'Expired Earlier',
+        start_at: '2026-12-01T10:00:00+08:00',
+        end_at: '2026-12-10T22:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Roxas Night Market',
+        start_at: '2026-12-01T17:00:00+08:00',
+        end_at: '2026-12-02T00:00:00+08:00',
+        is_recurring: true,
+      },
+      {
+        title: 'Boyce Avenue',
+        start_at: '2027-02-13T20:00:00+08:00',
+        end_at: '2027-02-13T23:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Coastal Bazaar',
+        start_at: '2026-12-05T17:00:00+08:00',
+        end_at: '2026-12-30T23:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Panayegon Dec 26',
+        start_at: '2026-12-26T18:00:00+08:00',
+        end_at: '2026-12-26T21:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Magsaysay Bazaar',
+        start_at: '2026-12-01T10:00:00+08:00',
+        end_at: '2026-12-25T22:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Expired Yesterday',
+        start_at: '2026-12-20T10:00:00+08:00',
+        end_at: '2026-12-23T22:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'Car-Free Sunday',
+        start_at: '2026-12-06T04:00:00+08:00',
+        end_at: '2026-12-06T08:00:00+08:00',
+        is_recurring: true,
+      },
+    ];
+
+    const sorted = [...list]
+      .sort((a, b) => comparePublishedByProximity(a, b, nowMs))
+      .map((e) => e.title);
+
+    expect(sorted).toEqual([
+      'Magsaysay Bazaar',
+      'Coastal Bazaar',
+      'Panayegon Dec 26',
+      'Boyce Avenue',
+      'Car-Free Sunday',
+      'Roxas Night Market',
+      'Expired Yesterday',
+      'Expired Earlier',
+    ]);
   });
 });

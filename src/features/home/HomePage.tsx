@@ -36,6 +36,7 @@ import {
 } from '@/lib/events-schema';
 import {
   WHEN_FILTERS,
+  comparePublishedByProximity,
   matchesWhenFilter,
   type WhenFilter,
 } from '@/lib/manila-time';
@@ -99,7 +100,7 @@ function DavaoClockPill() {
 }
 
 function parseWhen(raw: string | null): WhenFilter {
-  return raw && VALID_WHEN.has(raw) ? (raw as WhenFilter) : 'weekend';
+  return raw && VALID_WHEN.has(raw) ? (raw as WhenFilter) : 'all';
 }
 
 function parseArea(raw: string | null): EventArea | 'all' {
@@ -214,7 +215,7 @@ export function HomePage() {
     const next = new URLSearchParams(searchParams);
     if (
       !value ||
-      (key !== 'when' && value === 'all') ||
+      value === 'all' ||
       (key === 'view' && value === 'list')
     ) {
       next.delete(key);
@@ -232,17 +233,19 @@ export function HomePage() {
   const filteredEvents = useMemo(() => {
     const nowMs = Date.now();
     const q = deferredSearchQuery.trim().toLowerCase();
-    return events.filter((ev) => {
-      if (area !== 'all' && ev.area !== area) return false;
-      if (category !== 'all' && ev.category !== category) return false;
-      if (!matchesWhenFilter(ev, when, nowMs)) return false;
-      if (q) {
-        const haystack =
-          `${ev.title} ${ev.venue_name} ${EVENT_AREA_LABELS[ev.area]} ${ev.description}`.toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-      return true;
-    });
+    return events
+      .filter((ev) => {
+        if (area !== 'all' && ev.area !== area) return false;
+        if (category !== 'all' && ev.category !== category) return false;
+        if (!matchesWhenFilter(ev, when, nowMs)) return false;
+        if (q) {
+          const haystack =
+            `${ev.title} ${ev.venue_name} ${EVENT_AREA_LABELS[ev.area]} ${ev.description}`.toLowerCase();
+          if (!haystack.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => comparePublishedByProximity(a, b, nowMs));
   }, [events, area, category, when, deferredSearchQuery]);
 
   // Desktop map pin -> scroll matching list card into view

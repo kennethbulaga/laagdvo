@@ -135,6 +135,43 @@ export function isEventOngoingNow(
   return Date.parse(event.start_at) <= nowMs && Date.parse(event.end_at) >= nowMs;
 }
 
+/**
+ * Sorts published events by proximity to nowMs:
+ * ongoing (ending soonest) -> upcoming (starting soonest) -> recurring -> expired (most recently ended).
+ */
+export function comparePublishedByProximity(
+  a: Pick<EventRecord, 'title' | 'start_at' | 'end_at' | 'is_recurring'>,
+  b: Pick<EventRecord, 'title' | 'start_at' | 'end_at' | 'is_recurring'>,
+  nowMs: number = Date.now(),
+): number {
+  const rank = (e: typeof a) => {
+    if (e.is_recurring) return 2;
+    const start = Date.parse(e.start_at);
+    const end = Date.parse(e.end_at);
+    if (start <= nowMs && end >= nowMs) return 0;
+    if (start > nowMs) return 1;
+    return 3;
+  };
+
+  const ra = rank(a);
+  const rb = rank(b);
+  if (ra !== rb) return ra - rb;
+
+  if (ra === 0) {
+    return (
+      Date.parse(a.end_at) - Date.parse(b.end_at) ||
+      Date.parse(b.start_at) - Date.parse(a.start_at)
+    );
+  }
+  if (ra === 1) {
+    return Date.parse(a.start_at) - Date.parse(b.start_at);
+  }
+  if (ra === 2) {
+    return a.title.localeCompare(b.title);
+  }
+  return Date.parse(b.end_at) - Date.parse(a.end_at);
+}
+
 export interface ExpiryBadgeInfo {
   label: string;
   urgent: boolean;

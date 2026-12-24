@@ -61,7 +61,10 @@ import {
   type EventRecord,
   type EventStatus,
 } from '@/lib/events-schema';
-import { formatEventSchedule } from '@/lib/manila-time';
+import {
+  comparePublishedByProximity,
+  formatEventSchedule,
+} from '@/lib/manila-time';
 import { usePageMeta } from '@/lib/seo';
 import { playError, playSuccess, playTap } from '@/lib/sounds';
 import { supabase } from '@/lib/supabase';
@@ -360,23 +363,29 @@ export function AdminPage() {
     rejected: events.filter((e) => e.status === 'rejected').length,
   };
 
-  const filtered = events.filter((e) => {
-    if (queueView === 'missing-poster') {
-      if (e.status === 'rejected' || Boolean(e.poster_url)) return false;
-    } else if (queueView === 'missing-pin') {
-      if (e.status === 'rejected' || (e.lat !== null && e.lng !== null)) {
+  const filtered = events
+    .filter((e) => {
+      if (queueView === 'missing-poster') {
+        if (e.status === 'rejected' || Boolean(e.poster_url)) return false;
+      } else if (queueView === 'missing-pin') {
+        if (e.status === 'rejected' || (e.lat !== null && e.lng !== null)) {
+          return false;
+        }
+      } else if (e.status !== queueView) {
         return false;
       }
-    } else if (e.status !== queueView) {
-      return false;
-    }
 
-    if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
-    if (!q) return true;
-    return `${e.title} ${e.venue_name} ${EVENT_AREA_LABELS[e.area]}`
-      .toLowerCase()
-      .includes(q);
-  });
+      if (categoryFilter !== 'all' && e.category !== categoryFilter) return false;
+      if (!q) return true;
+      return `${e.title} ${e.venue_name} ${EVENT_AREA_LABELS[e.area]}`
+        .toLowerCase()
+        .includes(q);
+    })
+    .sort((a, b) =>
+      queueView === 'published'
+        ? comparePublishedByProximity(a, b, nowMs)
+        : 0,
+    );
 
   return (
     <div className="flex min-h-dvh flex-col bg-subtle">
