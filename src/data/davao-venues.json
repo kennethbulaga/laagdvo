@@ -121,8 +121,8 @@
     "id": "three-yards",
     "name": "Three Yards (Tulip Drive)",
     "area": "matina-talomo",
-    "lat": 7.0531,
-    "lng": 125.5876,
+    "lat": 7.05244,
+    "lng": 125.58929,
     "aliases": ["three yards", "3 yards", "tulip drive"]
   },
   {
@@ -167,11 +167,11 @@
   },
   {
     "id": "damosa-kahi",
-    "name": "Damosa Complex / Kahi Estates",
-    "area": "bajada-lanang",
-    "lat": 7.1016,
-    "lng": 125.6345,
-    "aliases": ["damosa", "damosa it park", "damosa land", "kahi", "kahi estates", "damosa market basket"]
+    "name": "Kahi Estates (Libby Rd, Bago Gallera)",
+    "area": "matina-talomo",
+    "lat": 7.06037,
+    "lng": 125.52339,
+    "aliases": ["kahi", "kahi estates", "bago gallera", "libby road"]
   },
   {
     "id": "victoria-plaza",
