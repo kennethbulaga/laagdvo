@@ -42,6 +42,14 @@ export function checkSourceText(relPath, content) {
       errors.push(`${loc}: bare "cn" import detected; use "@/lib/utils"`);
     }
   });
+  // Catch derived-state reset useEffects: useEffect(() => { setX(...); }, [...])
+  const resetEffectRe = /useEffect\(\s*\(\)\s*=>\s*\{\s*set[A-Z]\w*\([^)]*\);?\s*\}\s*,/g;
+  for (const m of content.matchAll(resetEffectRe)) {
+    const lineNum = content.slice(0, m.index).split('\n').length;
+    errors.push(
+      `${relPath}:${lineNum}: avoid derived-state setState in useEffect; reset state in event handlers or derive during render`,
+    );
+  }
   return errors;
 }
 

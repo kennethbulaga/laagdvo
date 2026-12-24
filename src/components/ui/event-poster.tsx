@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CATEGORY_ICONS } from '@/components/ui/category-medallion';
 import type { EventCategory } from '@/lib/events-schema';
 import { cn } from '@/lib/utils';
@@ -28,11 +28,8 @@ export function EventPoster({
   className,
   iconSize = 36,
 }: EventPosterProps) {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [posterUrl]);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = Boolean(posterUrl && failedUrl === posterUrl);
 
   if (posterUrl && !failed) {
     return (
@@ -40,7 +37,8 @@ export function EventPoster({
         src={posterUrl}
         alt={`${title} poster`}
         loading="lazy"
-        onError={() => setFailed(true)}
+        decoding="async"
+        onError={() => setFailedUrl(posterUrl)}
         className={cn('h-full w-full object-cover', className)}
       />
     );

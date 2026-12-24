@@ -7,27 +7,92 @@ import {
 } from '@/lib/events-schema';
 import { requireSupabase } from '@/lib/supabase';
 
-export async function fetchPublishedEvents(): Promise<EventRecord[]> {
-  const { data, error } = await requireSupabase()
-    .from('events')
-    .select('*')
-    .eq('status', 'published')
-    .order('is_recurring', { ascending: true })
-    .order('start_at', { ascending: true });
+const CACHE_TTL_MS = 2 * 60_000;
 
-  if (error) throw new Error(error.message);
-  return (data ?? []).map((row) => EventRecordSchema.parse(row));
+let publishedCache: { rows: EventRecord[]; expiresAt: number } | null = null;
+let publishedInFlight: Promise<EventRecord[]> | null = null;
+const slugCache = new Map<string, { event: EventRecord | null; expiresAt: number }>();
+const slugInFlight = new Map<string, Promise<EventRecord | null>>();
+
+export function invalidateEventsCache(): void {
+  publishedCache = null;
+  publishedInFlight = null;
+  slugCache.clear();
+  slugInFlight.clear();
+}
+
+export function getCachedPublishedEvents(): EventRecord[] | null {
+  if (!publishedCache || Date.now() > publishedCache.expiresAt) return null;
+  return publishedCache.rows;
+}
+
+export function getCachedEventBySlug(slug: string): EventRecord | null {
+  const now = Date.now();
+  const bySlug = slugCache.get(slug);
+  if (bySlug && now <= bySlug.expiresAt) return bySlug.event;
+  if (publishedCache && now <= publishedCache.expiresAt) {
+    return publishedCache.rows.find((ev) => ev.slug === slug) ?? null;
+  }
+  return null;
+}
+
+export async function fetchPublishedEvents(): Promise<EventRecord[]> {
+  const cached = getCachedPublishedEvents();
+  if (cached) return cached;
+  if (publishedInFlight) return publishedInFlight;
+
+  publishedInFlight = (async () => {
+    const { data, error } = await requireSupabase()
+      .from('events')
+      .select('*')
+      .eq('status', 'published')
+      .order('is_recurring', { ascending: true })
+      .order('start_at', { ascending: true });
+
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []).map((row) => EventRecordSchema.parse(row));
+    const expiresAt = Date.now() + CACHE_TTL_MS;
+    publishedCache = { rows, expiresAt };
+    for (const ev of rows) {
+      slugCache.set(ev.slug, { event: ev, expiresAt });
+    }
+    return rows;
+  })().finally(() => {
+    publishedInFlight = null;
+  });
+
+  return publishedInFlight;
 }
 
 export async function fetchEventBySlug(slug: string): Promise<EventRecord | null> {
-  const { data, error } = await requireSupabase()
-    .from('events')
-    .select('*')
-    .eq('slug', slug)
-    .maybeSingle();
+  const now = Date.now();
+  const bySlug = slugCache.get(slug);
+  if (bySlug && now <= bySlug.expiresAt) return bySlug.event;
+  if (publishedCache && now <= publishedCache.expiresAt) {
+    const found = publishedCache.rows.find((ev) => ev.slug === slug);
+    if (found) return found;
+  }
 
-  if (error) throw new Error(error.message);
-  return data ? EventRecordSchema.parse(data) : null;
+  const existing = slugInFlight.get(slug);
+  if (existing) return existing;
+
+  const req = (async () => {
+    const { data, error } = await requireSupabase()
+      .from('events')
+      .select('*')
+      .eq('slug', slug)
+      .maybeSingle();
+
+    if (error) throw new Error(error.message);
+    const parsed = data ? EventRecordSchema.parse(data) : null;
+    slugCache.set(slug, { event: parsed, expiresAt: Date.now() + CACHE_TTL_MS });
+    return parsed;
+  })().finally(() => {
+    slugInFlight.delete(slug);
+  });
+
+  slugInFlight.set(slug, req);
+  return req;
 }
 
 export async function fetchAdminEvents(): Promise<EventRecord[]> {
@@ -75,6 +140,7 @@ export async function updateAdminEvent(
     .single();
 
   if (error) throw new Error(error.message);
+  invalidateEventsCache();
   return EventRecordSchema.parse(data);
 }
 

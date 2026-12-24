@@ -23,7 +23,7 @@ import {
   TactileCard,
   buttonVariants,
 } from '@/components/ui';
-import { fetchEventBySlug } from '@/lib/events-api';
+import { fetchEventBySlug, getCachedEventBySlug } from '@/lib/events-api';
 import {
   EVENT_AREA_LABELS,
   buildGoogleMapsDirectionsHref,
@@ -35,12 +35,16 @@ import {
   isEventOngoingNow,
   isFreeEntry,
 } from '@/lib/manila-time';
-import { usePageMeta } from '@/lib/seo';
+import { buildEventJsonLd, usePageMeta } from '@/lib/seo';
 
 export function EventDetailPage() {
   const { slug } = useParams<{ slug: string }>();
-  const [event, setEvent] = useState<EventRecord | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [event, setEvent] = useState<EventRecord | null>(() =>
+    slug ? getCachedEventBySlug(slug) : null,
+  );
+  const [loading, setLoading] = useState(
+    () => !(slug && getCachedEventBySlug(slug)),
+  );
   const [error, setError] = useState<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const zoomDialogRef = useRef<HTMLDialogElement | null>(null);
@@ -53,10 +57,25 @@ export function EventDetailPage() {
           160,
         )
       : 'Event schedule, venue map pin, and original post link on LaagDVO.',
+    image: event?.poster_url ?? undefined,
+    ogType: event ? 'article' : 'website',
+    jsonLd:
+      event && typeof window !== 'undefined'
+        ? buildEventJsonLd(
+            event,
+            `${window.location.origin}/events/${event.slug}`,
+          )
+        : null,
   });
 
   useEffect(() => {
     if (!slug) return;
+    const cached = getCachedEventBySlug(slug);
+    if (cached) {
+      setEvent(cached);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);

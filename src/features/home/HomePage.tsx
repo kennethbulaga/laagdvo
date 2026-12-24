@@ -1,4 +1,12 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  lazy,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
   Clock,
@@ -14,7 +22,10 @@ import {
   TactileCard,
   buttonVariants,
 } from '@/components/ui';
-import { fetchPublishedEvents } from '@/lib/events-api';
+import {
+  fetchPublishedEvents,
+  getCachedPublishedEvents,
+} from '@/lib/events-api';
 import {
   EVENT_AREA_LABELS,
   EventAreaSchema,
@@ -112,13 +123,18 @@ export function HomePage() {
       'Find weekend markets, food fairs, gigs, runs, and recurring events in Davao City and Samal on a list or map, without creating an account.',
   });
   const [searchParams, setSearchParams] = useSearchParams();
-  const [events, setEvents] = useState<EventRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState<EventRecord[]>(
+    () => getCachedPublishedEvents() ?? [],
+  );
+  const [loading, setLoading] = useState(
+    () => getCachedPublishedEvents() === null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
   const [hoveredEventId, setHoveredEventId] = useState<number | null>(null);
   const soundMuted = useSoundMuted();
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const listRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -141,6 +157,7 @@ export function HomePage() {
   const view = parseView(searchParams.get('view'));
 
   useEffect(() => {
+    if (getCachedPublishedEvents() !== null) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -162,10 +179,6 @@ export function HomePage() {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    setVisibleCount(PAGE_SIZE);
-  }, [when, area, category, searchQuery]);
 
   // Keyboard shortcuts: '/' focuses search, 'Escape' clears selected map pin or search
   useEffect(() => {
@@ -197,6 +210,7 @@ export function HomePage() {
   }, [searchQuery, selectedEventId]);
 
   const updateParam = (key: string, value: string | null) => {
+    if (key !== 'view') setVisibleCount(PAGE_SIZE);
     const next = new URLSearchParams(searchParams);
     if (
       !value ||
@@ -210,9 +224,14 @@ export function HomePage() {
     setSearchParams(next, { replace: true });
   };
 
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const filteredEvents = useMemo(() => {
     const nowMs = Date.now();
-    const q = searchQuery.trim().toLowerCase();
+    const q = deferredSearchQuery.trim().toLowerCase();
     return events.filter((ev) => {
       if (area !== 'all' && ev.area !== area) return false;
       if (category !== 'all' && ev.category !== category) return false;
@@ -224,7 +243,7 @@ export function HomePage() {
       }
       return true;
     });
-  }, [events, area, category, when, searchQuery]);
+  }, [events, area, category, when, deferredSearchQuery]);
 
   // Desktop map pin -> scroll matching list card into view
   useEffect(() => {
@@ -262,6 +281,7 @@ export function HomePage() {
     playTap();
     setSearchQuery('');
     setSelectedEventId(null);
+    setVisibleCount(PAGE_SIZE);
     const next = new URLSearchParams();
     if (view === 'map') next.set('view', 'map');
     next.set('when', 'all');
@@ -348,7 +368,7 @@ export function HomePage() {
             onWhenChange={(w) => updateParam('when', w)}
             onAreaChange={(a) => updateParam('area', a)}
             onCategoryChange={(c) => updateParam('cat', c)}
-            onSearchChange={setSearchQuery}
+            onSearchChange={handleSearchChange}
             onResetFilters={clearFilters}
           />
 
@@ -356,6 +376,10 @@ export function HomePage() {
             ref={listRef}
             className="flex-1 bg-subtle px-4 py-3 lg:py-4 pb-28 lg:overflow-y-auto lg:pb-8 tactile-scroller flex flex-col gap-3 lg:gap-3.5"
           >
+            <h1 className="sr-only">
+              Davao &amp; Samal Events — Weekend Markets, Food Fairs, Gigs &amp;
+              Runs
+            </h1>
             {error ? (
               <TactileCard padding="md" className="border-danger bg-danger-pale">
                 <p className="font-allo-round text-sm font-extrabold text-danger-deep">
@@ -408,17 +432,7 @@ export function HomePage() {
                       (selectedEventId === event.id ||
                         hoveredEventId === event.id)
                     }
-                    onMouseEnter={
-                      isDesktop ? () => setHoveredEventId(event.id) : undefined
-                    }
-                    onMouseLeave={
-                      isDesktop
-                        ? () =>
-                            setHoveredEventId((curr) =>
-                              curr === event.id ? null : curr,
-                            )
-                        : undefined
-                    }
+                    onHoverEvent={isDesktop ? setHoveredEventId : undefined}
                   />
                 ))}
                 {remainingCount > 0 ? (

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Link } from 'react-router';
 import {
   CategoryChip,
@@ -17,15 +18,13 @@ import { cn } from '@/lib/utils';
 export interface EventListCardProps {
   event: EventRecord;
   selected?: boolean;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
+  onHoverEvent?: (eventId: number | null) => void;
 }
 
-export function EventListCard({
+export const EventListCard = memo(function EventListCard({
   event,
   selected = false,
-  onMouseEnter,
-  onMouseLeave,
+  onHoverEvent,
 }: EventListCardProps) {
   const free = isFreeEntry(event.entry_fee);
   const ongoing = isEventOngoingNow(event);
@@ -35,8 +34,8 @@ export function EventListCard({
     <Link
       to={`/events/${event.slug}`}
       data-event-id={event.id}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      onMouseEnter={onHoverEvent ? () => onHoverEvent(event.id) : undefined}
+      onMouseLeave={onHoverEvent ? () => onHoverEvent(null) : undefined}
       className="block rounded-[20px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gulf focus-visible:ring-offset-2"
     >
       <TactileCard
@@ -84,9 +83,9 @@ export function EventListCard({
             ) : null}
           </div>
 
-          <h3 className="font-allo-round text-[17px] font-extrabold leading-tight text-ink line-clamp-2 text-balance">
+          <h2 className="font-allo-round text-[17px] font-extrabold leading-tight text-ink line-clamp-2 text-balance">
             {event.title}
-          </h3>
+          </h2>
 
           <p className="font-allo-friendly text-sm font-semibold text-ink-secondary tabular-nums truncate">
             {formatEventSchedule(event)}
@@ -99,7 +98,7 @@ export function EventListCard({
       </TactileCard>
     </Link>
   );
-}
+});
 
 export function EventListCardSkeleton() {
   return (

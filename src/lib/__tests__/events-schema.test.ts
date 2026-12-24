@@ -10,6 +10,7 @@ import {
   matchDavaoVenue,
   parseDavaoGoogleMapsCoords,
 } from '@/lib/events-schema';
+import { buildEventJsonLd } from '@/lib/seo';
 
 describe('events-schema & Davao geo parsing', () => {
   it('validates all curated Davao venues stay within DAVAO_BOUNDS', () => {
@@ -136,5 +137,39 @@ describe('events-schema & Davao geo parsing', () => {
       confidence: 'high',
     });
     expect(invalidRange.success).toBe(false);
+  });
+
+  it('builds Schema.org Event JSON-LD with GeoCoordinates and free offer', () => {
+    const ld = buildEventJsonLd(
+      {
+        id: 1,
+        slug: 'roxas-night-market-staple',
+        title: 'Roxas Night Market',
+        description: 'Nightly street food strip along Roxas Avenue.',
+        category: 'food',
+        area: 'downtown-poblacion',
+        venue_name: 'Roxas Night Market',
+        lat: 7.0718,
+        lng: 125.6123,
+        start_at: '2026-12-01T09:00:00+00:00',
+        end_at: '2026-12-01T16:00:00+00:00',
+        is_recurring: true,
+        recurrence_days: [0, 1, 2, 3, 4, 5, 6],
+        entry_fee: 'Free',
+        poster_url: 'https://example.com/poster.webp',
+        source_url: 'https://www.facebook.com/davaocitygov',
+        is_davao: true,
+        status: 'published',
+        created_at: '2026-12-24T00:00:00+00:00',
+        updated_at: '2026-12-24T00:00:00+00:00',
+      },
+      'https://laagdvo.com/events/roxas-night-market-staple',
+    );
+    expect(ld['@type']).toBe('Event');
+    expect(ld.isAccessibleForFree).toBe(true);
+    expect(ld.image).toEqual(['https://example.com/poster.webp']);
+    expect((ld.location as { geo: { latitude: number } }).geo.latitude).toBe(
+      7.0718,
+    );
   });
 });
