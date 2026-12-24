@@ -2,7 +2,7 @@ import { ArrowUpRight, FacebookLogo } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 
 const FACEBOOK_PAGE_URL =
-  'https://www.facebook.com/profile.php?id=61598158372821';
+  'https://www.facebook.com/laagdvo';
 const DEVELOPER_URL = 'https://kennethbulaga.co/';
 
 export function SiteFooter({ className }: { className?: string }) {
