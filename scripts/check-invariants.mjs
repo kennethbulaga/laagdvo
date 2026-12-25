@@ -76,12 +76,67 @@ export function checkReadmeText(content) {
   return errors;
 }
 
+export function checkEdgeFunctions(rootDir) {
+  const errors = [];
+  const fnDir = path.join(rootDir, 'supabase', 'functions');
+  if (!fs.existsSync(fnDir)) return errors;
+
+  for (const file of walkTsFiles(fnDir)) {
+    const rel = path.relative(rootDir, file);
+    const content = fs.readFileSync(file, 'utf8');
+    const lines = content.split('\n');
+    lines.forEach((line, idx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) return;
+      const loc = `${rel}:${idx + 1}`;
+      if (/['"]gemini-2\.5-flash['"]/.test(line)) {
+        errors.push(
+          `${loc}: deprecated gemini-2.5-flash default; use GEMINI_MODEL env with gemini-3.5-flash-lite fallback`,
+        );
+      }
+      if (
+        rel.endsWith('telegram-ingest/index.ts') &&
+        /await\s+runDiscover\s*\(/.test(line)
+      ) {
+        errors.push(
+          `${loc}: do not await runDiscover() inline inside a Telegram webhook handler (10s grammY timeout triggers duplicate retries); use scheduleBackground(runDiscover(ctx))`,
+        );
+      }
+    });
+  }
+
+  // Ensure curated venues stay synced between src/data/davao-venues.json and supabase/functions/_shared/venues.ts.
+  const srcVenuesPath = path.join(rootDir, 'src', 'data', 'davao-venues.json');
+  const edgeVenuesPath = path.join(
+    rootDir,
+    'supabase',
+    'functions',
+    '_shared',
+    'venues.ts',
+  );
+  if (fs.existsSync(srcVenuesPath) && fs.existsSync(edgeVenuesPath)) {
+    const srcVenues = JSON.parse(fs.readFileSync(srcVenuesPath, 'utf8'));
+    const edgeText = fs.readFileSync(edgeVenuesPath, 'utf8');
+    for (const v of srcVenues) {
+      if (!edgeText.includes(`id: '${v.id}'`)) {
+        errors.push(
+          `supabase/functions/_shared/venues.ts: missing venue id '${v.id}' from src/data/davao-venues.json`,
+        );
+      }
+    }
+  }
+
+  return errors;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const violations = [];
   for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
     const rel = path.relative(ROOT, file);
     violations.push(...checkSourceText(rel, fs.readFileSync(file, 'utf8')));
   }
+
+  violations.push(...checkEdgeFunctions(ROOT));
 
   const readmePath = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmePath)) {
