@@ -1,0 +1,2057 @@
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { z } from 'npm:zod@4';
+import { DAVAO_BOUNDS, type IngestArea, matchDavaoVenue } from './venues.ts';
+
+export type { IngestArea };
+
+export type IngestCategory =
+  | 'market'
+  | 'food'
+  | 'music'
+  | 'sports'
+  | 'festival'
+  | 'community';
+
+export interface ExtractedEventCandidate {
+  title: string;
+  description: string | null;
+  category: IngestCategory;
+  area: IngestArea;
+  venue_name: string;
+  lat: number | null;
+  lng: number | null;
+  start_at: string;
+  end_at: string;
+  entry_fee: string;
+  source_url: string;
+  is_davao: boolean;
+  confidence: 'high' | 'medium' | 'low';
+  verified_on_web: boolean;
+  thumbnail_url?: string | null;
+}
+
+export type ExtractResult =
+  | { ok: true; candidate: ExtractedEventCandidate }
+  | {
+      ok: false;
+      reason:
+        | 'not_found'
+        | 'not_davao'
+        | 'invalid_poster'
+        | 'past_event'
+        | 'error';
+      message: string;
+    };
+
+const CATEGORIES = [
+  'market',
+  'food',
+  'music',
+  'sports',
+  'festival',
+  'community',
+] as const;
+
+const AREAS = [
+  'downtown-poblacion',
+  'coastal-road',
+  'matina-talomo',
+  'bajada-lanang',
+  'buhangin-cabantian',
+  'toril-mintal',
+  'samal',
+] as const;
+
+const AREA_LABELS: Record<IngestArea, string> = {
+  'downtown-poblacion': 'Downtown / Poblacion',
+  'coastal-road': 'Coastal Road',
+  'matina-talomo': 'Matina / Talomo',
+  'bajada-lanang': 'Bajada / Lanang',
+  'buhangin-cabantian': 'Buhangin / Cabantian',
+  'toril-mintal': 'Toril / Mintal',
+  samal: 'Samal (IGaCoS)',
+};
+
+const MAX_POSTER_BYTES = 2 * 1024 * 1024;
+const ALLOWED_MIMES: Record<string, string> = {
+  'image/webp': 'webp',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+};
+
+const HttpsUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine((v) => v.startsWith('https://'), {
+    message: 'URL must start with https://',
+  });
+
+const GeminiEventItemSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  description: z.string().trim().max(400).nullable().optional(),
+  category: z.enum(CATEGORIES),
+  area: z.enum(AREAS),
+  venue_name: z.string().trim().min(2).max(120),
+  start_at: z.iso.datetime({ offset: true }),
+  end_at: z.iso.datetime({ offset: true }),
+  entry_fee: z.string().trim().min(1).max(60).default('Free'),
+  source_url: z.string().trim().nullable().optional(),
+  is_davao: z.boolean(),
+  confidence: z.enum(['high', 'medium', 'low']).default('medium'),
+});
+
+const GeminiSingleEventSchema = GeminiEventItemSchema.extend({
+  found_on_web: z.boolean(),
+  is_valid_event: z.boolean().default(true),
+});
+
+const GeminiDiscoveryResponseSchema = z.object({
+  events: z.array(GeminiEventItemSchema).default([]),
+});
+
+interface GeminiResponsePayload {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{ text?: string }>;
+    };
+    groundingMetadata?: {
+      groundingChunks?: Array<{
+        web?: { uri?: string; title?: string };
+      }>;
+    };
+  }>;
+  error?: { message?: string };
+}
+
+export function createAdminClient(): ReturnType<typeof createClient> {
+  const supabaseUrl = Deno.env.get('SUPABASE_URL');
+  const secretKey =
+    Deno.env.get('SUPABASE_SECRET_KEY') ??
+    Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+
+  if (!supabaseUrl || !secretKey) {
+    throw new Error('Missing SUPABASE_URL or SUPABASE_SECRET_KEY');
+  }
+
+  return createClient(supabaseUrl, secretKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+export function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const bufA = encoder.encode(a);
+  const bufB = encoder.encode(b);
+  const maxLen = Math.max(bufA.length, bufB.length);
+  let diff = bufA.length ^ bufB.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (bufA[i] ?? 0) ^ (bufB[i] ?? 0);
+  }
+  return diff === 0;
+}
+
+export function makeSlug(title: string): string {
+  const base = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  const rand = crypto.randomUUID().replace(/-/g, '').slice(0, 6);
+  return `${base || 'davao-event'}-${rand}`;
+}
+
+export function manilaTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function manilaDateKey(isoString: string): string | null {
+  const ms = Date.parse(isoString);
+  if (!Number.isFinite(ms)) return null;
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Manila',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date(ms));
+}
+
+function normalizeTitle(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + chunkSize)));
+  }
+  return btoa(parts.join(''));
+}
+
+function stripJsonFences(text: string): string {
+  const trimmed = text.trim();
+  const match = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed);
+  return match ? match[1].trim() : trimmed;
+}
+
+function sanitizeHttpsUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const parsed = HttpsUrlSchema.safeParse(trimmed);
+  return parsed.success ? parsed.data : null;
+}
+
+async function resolveRedirectUrl(rawUrl: string): Promise<string | null> {
+  const clean = sanitizeHttpsUrl(rawUrl);
+  if (!clean) return null;
+
+  if (!clean.includes('vertexaisearch.cloud.google.com/grounding-api-redirect')) {
+    return clean;
+  }
+
+  // Try HEAD first to avoid downloading page bodies; fall back to GET if HEAD is rejected.
+  for (const method of ['HEAD', 'GET'] as const) {
+    try {
+      const res = await fetch(clean, {
+        method,
+        redirect: 'follow',
+        signal: AbortSignal.timeout(5000),
+      });
+      if (method === 'GET') {
+        await res.body?.cancel();
+      }
+      if (res.url && res.url !== clean) {
+        const resolved = sanitizeHttpsUrl(res.url);
+        if (resolved) return resolved;
+      }
+    } catch {
+      // Try next method or fall through to null
+    }
+  }
+
+  return null;
+}
+
+async function pickResolvedSourceUrl(
+  candidates: Array<string | null | undefined>,
+  fallbackTitle: string | null,
+): Promise<string | null> {
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const resolved = await resolveRedirectUrl(raw);
+    if (resolved) return resolved;
+  }
+  if (fallbackTitle) {
+    return `https://facebook.com/search/top?q=${encodeURIComponent(fallbackTitle)}`;
+  }
+  return null;
+}
+
+function buildSystemInstruction(todayIso: string): string {
+  return [
+    `You extract public events in Davao City and Island Garden City of Samal (IGaCoS), Philippines.`,
+    `Today's date in Asia/Manila (+08:00) is ${todayIso}.`,
+    `All start_at and end_at values MUST be valid ISO 8601 timestamps with the +08:00 offset.`,
+    `Scope: Only events located in Davao City or Samal (IGaCoS). Never write "Metro Davao". If the event is outside Davao City or Samal, set is_davao to false.`,
+    `Accuracy: Never invent dates, times, venues, ticket prices, or events. If no poster image is provided and the event cannot be confirmed from Google Search results, set found_on_web to false.`,
+    `Categories: market, food, music, sports, festival, community.`,
+    `Areas: downtown-poblacion, coastal-road, matina-talomo, bajada-lanang, buhangin-cabantian, toril-mintal, samal.`,
+    `Description rules: Write 1 to 2 plain factual sentences (max 400 characters) about what happens, who is performing or selling, or key schedule details. No markdown, no emojis, no em-dashes, no "not X, but Y" phrasing, and no hype or AI filler words (never use vibrant, must-visit, stunning, showcasing, unforgettable, exciting, delve, tapestry, or immerse).`,
+  ].join('\n');
+}
+
+const SINGLE_EVENT_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    found_on_web: { type: 'BOOLEAN' },
+    is_valid_event: { type: 'BOOLEAN' },
+    is_davao: { type: 'BOOLEAN' },
+    title: { type: 'STRING' },
+    description: { type: 'STRING', nullable: true },
+    category: { type: 'STRING', enum: [...CATEGORIES] },
+    area: { type: 'STRING', enum: [...AREAS] },
+    venue_name: { type: 'STRING' },
+    start_at: { type: 'STRING' },
+    end_at: { type: 'STRING' },
+    entry_fee: { type: 'STRING' },
+    source_url: { type: 'STRING', nullable: true },
+    confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+  },
+  required: [
+    'found_on_web',
+    'is_valid_event',
+    'is_davao',
+    'title',
+    'category',
+    'area',
+    'venue_name',
+    'start_at',
+    'end_at',
+    'entry_fee',
+    'confidence',
+  ],
+};
+
+const DISCOVERY_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    events: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          title: { type: 'STRING' },
+          description: { type: 'STRING', nullable: true },
+          category: { type: 'STRING', enum: [...CATEGORIES] },
+          area: { type: 'STRING', enum: [...AREAS] },
+          venue_name: { type: 'STRING' },
+          start_at: { type: 'STRING' },
+          end_at: { type: 'STRING' },
+          entry_fee: { type: 'STRING' },
+          source_url: { type: 'STRING', nullable: true },
+          is_davao: { type: 'BOOLEAN' },
+          confidence: { type: 'STRING', enum: ['high', 'medium', 'low'] },
+        },
+        required: [
+          'title',
+          'category',
+          'area',
+          'venue_name',
+          'start_at',
+          'end_at',
+          'entry_fee',
+          'is_davao',
+          'confidence',
+        ],
+      },
+    },
+  },
+  required: ['events'],
+};
+
+interface TavilySearchResult {
+  title?: string;
+  url?: string;
+  content?: string;
+}
+
+interface TavilyResponsePayload {
+  results?: TavilySearchResult[];
+  detail?: { error?: string };
+  error?: string;
+}
+
+async function searchWithTavily(
+  apiKey: string,
+  query: string,
+  maxResults = 6,
+): Promise<{ contextText: string; urls: string[] }> {
+  const res = await fetch('https://api.tavily.com/search', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      query,
+      search_depth: 'basic',
+      max_results: maxResults,
+      include_answer: false,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const payload = (await res.json()) as TavilyResponsePayload;
+  if (!res.ok) {
+    const detail =
+      payload.detail?.error ??
+      payload.error ??
+      `Tavily search failed with HTTP ${res.status}`;
+    throw new Error(detail);
+  }
+
+  const items = payload.results ?? [];
+  const urls: string[] = [];
+  const blocks: string[] = [];
+
+  for (const item of items) {
+    const url = item.url?.trim();
+    if (url && (url.startsWith('https://') || url.startsWith('http://'))) {
+      urls.push(url);
+    }
+    const title = item.title?.trim() ?? 'Result';
+    const content = (item.content ?? '').trim().slice(0, 600);
+    if (url || content) {
+      blocks.push(`- ${title}\n  URL: ${url ?? 'none'}\n  Snippet: ${content}`);
+    }
+  }
+
+  return {
+    contextText: blocks.join('\n'),
+    urls,
+  };
+}
+
+async function callGeminiApi(params: {
+  apiKey: string;
+  model: string;
+  systemInstruction: string;
+  parts: Array<
+    | { text: string }
+    | { inline_data: { mime_type: string; data: string } }
+  >;
+  responseSchema: Record<string, unknown>;
+  useGoogleSearch: boolean;
+}): Promise<{ text: string; groundingUrls: string[] }> {
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(params.model)}:generateContent`;
+
+  const requestBody: Record<string, unknown> = {
+    system_instruction: {
+      parts: [{ text: params.systemInstruction }],
+    },
+    contents: [{ role: 'user', parts: params.parts }],
+    generationConfig: {
+      temperature: 0.7,
+      responseMimeType: 'application/json',
+      responseSchema: params.responseSchema,
+    },
+  };
+  if (params.useGoogleSearch) {
+    requestBody.tools = [{ google_search: {} }];
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': params.apiKey,
+    },
+    body: JSON.stringify(requestBody),
+    signal: AbortSignal.timeout(45_000),
+  });
+
+  const payload = (await res.json()) as GeminiResponsePayload;
+  if (!res.ok) {
+    throw new Error(
+      payload.error?.message ?? `Gemini API failed with HTTP ${res.status}`,
+    );
+  }
+
+  const candidate = payload.candidates?.[0];
+  const text =
+    candidate?.content?.parts
+      ?.map((p) => p.text ?? '')
+      .join('')
+      .trim() ?? '';
+
+  const chunks = candidate?.groundingMetadata?.groundingChunks ?? [];
+  const groundingUrls: string[] = [];
+  for (const chunk of chunks) {
+    const uri = chunk.web?.uri;
+    if (uri && (uri.startsWith('https://') || uri.startsWith('http://'))) {
+      groundingUrls.push(uri);
+    }
+  }
+
+  return { text, groundingUrls };
+}
+
+const GENERIC_TITLE_TOKENS = new Set([
+  'davao',
+  'city',
+  'samal',
+  'igacos',
+  'ph',
+  'philippines',
+  'the',
+  'in',
+  'at',
+  'of',
+  'and',
+  'for',
+  'a',
+  'an',
+  'live',
+  'event',
+  'events',
+]);
+
+function significantTitleTokens(title: string): Set<string> {
+  const tokens = normalizeTitle(title)
+    .split(' ')
+    .filter(
+      (t) =>
+        t.length >= 2 &&
+        !/^20\d{2}$/.test(t) &&
+        !GENERIC_TITLE_TOKENS.has(t),
+    );
+  return new Set(tokens);
+}
+
+function titlesFuzzyMatch(a: string, b: string): boolean {
+  const normA = normalizeTitle(a);
+  const normB = normalizeTitle(b);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+
+  const setA = significantTitleTokens(a);
+  const setB = significantTitleTokens(b);
+  const minSize = Math.min(setA.size, setB.size);
+  if (minSize === 0) return false;
+
+  let shared = 0;
+  for (const token of setA) {
+    if (setB.has(token)) shared += 1;
+  }
+
+  // Handle single distinctive name matches on +-3 days (e.g. "Tiffany Live in Davao" vs "Tiffany Concert").
+  if (minSize === 1 && shared === 1) {
+    for (const token of setA) {
+      if (setB.has(token) && token.length >= 4) return true;
+    }
+    return false;
+  }
+
+  return minSize >= 2 && shared >= 2 && shared / minSize >= 0.65;
+}
+
+function isPublicHttpsHost(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\.|^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^0\./.test(
+        host,
+      ) ||
+      host.includes(':')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function geocodeDavaoVenue(
+  venueName: string,
+): Promise<{ lat: number; lng: number } | null> {
+  const cleaned = venueName.trim();
+  if (cleaned.length < 3) return null;
+
+  const params = new URLSearchParams({
+    format: 'json',
+    limit: '1',
+    bounded: '1',
+    viewbox: `${DAVAO_BOUNDS.minLng},${DAVAO_BOUNDS.maxLat},${DAVAO_BOUNDS.maxLng},${DAVAO_BOUNDS.minLat}`,
+    q: `${cleaned}, Davao, Philippines`,
+  });
+
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/search?${params.toString()}`,
+      {
+        headers: {
+          'User-Agent': 'LaagDVO-Ingest/1.0 (https://laagdvo.com)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(5_000),
+      },
+    );
+    if (!res.ok) return null;
+    const rows = (await res.json()) as Array<{ lat?: string; lon?: string }>;
+    const first = rows[0];
+    if (!first?.lat || !first?.lon) return null;
+
+    const lat = Number(first.lat);
+    const lng = Number(first.lon);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < DAVAO_BOUNDS.minLat ||
+      lat > DAVAO_BOUNDS.maxLat ||
+      lng < DAVAO_BOUNDS.minLng ||
+      lng > DAVAO_BOUNDS.maxLng
+    ) {
+      return null;
+    }
+    return {
+      lat: Math.round(lat * 100000) / 100000,
+      lng: Math.round(lng * 100000) / 100000,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function finalizeCandidate(
+  item: z.infer<typeof GeminiEventItemSchema>,
+  sourceUrl: string,
+  verifiedOnWeb: boolean,
+): Promise<ExtractedEventCandidate> {
+  const matchedVenue = matchDavaoVenue(item.venue_name);
+  const geocoded = matchedVenue ? null : await geocodeDavaoVenue(item.venue_name);
+  const startMs = Date.parse(item.start_at);
+  const endMs = Date.parse(item.end_at);
+  const safeEndAt = endMs >= startMs ? item.end_at : item.start_at;
+  const cleanDescription =
+    item.description && item.description.trim().length > 0
+      ? item.description.trim().slice(0, 400)
+      : null;
+
+  return {
+    title: item.title,
+    description: cleanDescription,
+    category: item.category,
+    area: matchedVenue ? matchedVenue.area : item.area,
+    venue_name: item.venue_name,
+    lat: matchedVenue ? matchedVenue.lat : (geocoded?.lat ?? null),
+    lng: matchedVenue ? matchedVenue.lng : (geocoded?.lng ?? null),
+    start_at: item.start_at,
+    end_at: safeEndAt,
+    entry_fee: item.entry_fee || 'Free',
+    source_url: sourceUrl,
+    is_davao: item.is_davao,
+    confidence: item.confidence,
+    verified_on_web: verifiedOnWeb,
+  };
+}
+
+export async function extractEventWithGemini(params: {
+  apiKey: string;
+  model?: string;
+  tavilyApiKey?: string;
+  queryText?: string;
+  imageBytes?: Uint8Array;
+  imageMime?: string;
+  sourceUrlHint?: string;
+}): Promise<ExtractResult> {
+  const model =
+    params.model ?? Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+  const tavilyApiKey =
+    params.tavilyApiKey ?? Deno.env.get('TAVILY_API_KEY')?.trim() ?? undefined;
+  const hasImage = Boolean(params.imageBytes && params.imageBytes.byteLength > 0);
+  const todayIso = manilaTodayIso();
+
+  if (!hasImage && (!params.queryText || params.queryText.trim().length < 2)) {
+    return {
+      ok: false,
+      reason: 'error',
+      message: 'Provide an event name, link, or poster image.',
+    };
+  }
+
+  const promptLines: string[] = [];
+  if (hasImage) {
+    promptLines.push(
+      'Extract the Davao City or Samal event details from the attached poster image. Also search the web to confirm details or find an official event link if available. If the image is not an event poster, set is_valid_event to false.',
+    );
+  } else {
+    promptLines.push(
+      `Search the web for this upcoming Davao City or Samal event (ending on or after ${todayIso}) and extract verified details. The search results MUST specifically match the user's requested event name or link. If the user input is just a greeting, random chatter, or does not match a real upcoming Davao/Samal event in the results, set found_on_web to false.`,
+    );
+  }
+  if (params.queryText?.trim()) {
+    promptLines.push(`User input: ${params.queryText.trim()}`);
+  }
+  if (params.sourceUrlHint?.trim()) {
+    promptLines.push(`Source URL hint: ${params.sourceUrlHint.trim()}`);
+  }
+
+  let tavilyUrls: string[] = [];
+  if (tavilyApiKey && (!hasImage || params.queryText?.trim())) {
+    const searchQuery = hasImage
+      ? `${params.queryText?.trim()} Davao City Philippines event`
+      : `${params.queryText?.trim()} Davao City Samal event`;
+    try {
+      const searchRes = await searchWithTavily(tavilyApiKey, searchQuery, 6);
+      tavilyUrls = searchRes.urls;
+      if (!hasImage && tavilyUrls.length === 0) {
+        return {
+          ok: false,
+          reason: 'not_found',
+          message:
+            'No matching web results found for this event. Try sending a poster photo or an official event link.',
+        };
+      }
+      if (searchRes.contextText) {
+        promptLines.push(
+          `\nWeb search results (use ONLY these verified facts and URLs; do not invent details):\n${searchRes.contextText}`,
+        );
+      }
+    } catch (err) {
+      if (!hasImage) {
+        return {
+          ok: false,
+          reason: 'error',
+          message:
+            err instanceof Error ? err.message : 'Web search request failed',
+        };
+      }
+    }
+  }
+
+  const parts: Array<
+    | { text: string }
+    | { inline_data: { mime_type: string; data: string } }
+  > = [{ text: promptLines.join('\n') }];
+
+  if (params.imageBytes && params.imageBytes.byteLength > 0) {
+    parts.push({
+      inline_data: {
+        mime_type: params.imageMime ?? 'image/jpeg',
+        data: bytesToBase64(params.imageBytes),
+      },
+    });
+  }
+
+  let rawText: string;
+  let groundingUrls: string[];
+  try {
+    const res = await callGeminiApi({
+      apiKey: params.apiKey,
+      model,
+      systemInstruction: buildSystemInstruction(todayIso),
+      parts,
+      responseSchema: SINGLE_EVENT_RESPONSE_SCHEMA,
+      useGoogleSearch: !tavilyApiKey,
+    });
+    rawText = res.text;
+    groundingUrls = tavilyApiKey ? tavilyUrls : res.groundingUrls;
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'error',
+      message: err instanceof Error ? err.message : 'Gemini request failed',
+    };
+  }
+
+  let jsonObj: unknown;
+  try {
+    jsonObj = JSON.parse(stripJsonFences(rawText));
+  } catch {
+    return {
+      ok: false,
+      reason: 'error',
+      message: 'Gemini returned unreadable JSON.',
+    };
+  }
+
+  // Check early flags before strict field validation so non-posters / not-found return accurate reasons.
+  if (jsonObj && typeof jsonObj === 'object') {
+    const rec = jsonObj as Record<string, unknown>;
+    if (hasImage && rec.is_valid_event === false) {
+      return {
+        ok: false,
+        reason: 'invalid_poster',
+        message: 'Image does not look like a valid event poster.',
+      };
+    }
+    if (!hasImage && (groundingUrls.length === 0 || rec.found_on_web !== true)) {
+      return {
+        ok: false,
+        reason: 'not_found',
+        message:
+          'Could not verify this event on the web. Try sending a poster photo or an official event link.',
+      };
+    }
+    if (rec.is_davao === false) {
+      return {
+        ok: false,
+        reason: 'not_davao',
+        message: 'This event appears to be outside Davao City and Samal.',
+      };
+    }
+  }
+
+  const parsed = GeminiSingleEventSchema.safeParse(jsonObj);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      reason: 'error',
+      message: `Could not parse event details: ${parsed.error.issues[0]?.message ?? 'invalid fields'}`,
+    };
+  }
+
+  const item = parsed.data;
+  const verifiedOnWeb = groundingUrls.length > 0 && item.found_on_web === true;
+
+  if (!hasImage && !verifiedOnWeb) {
+    return {
+      ok: false,
+      reason: 'not_found',
+      message:
+        'Could not verify this event on the web. Try sending a poster photo or an official event link.',
+    };
+  }
+  if (!item.is_davao) {
+    return {
+      ok: false,
+      reason: 'not_davao',
+      message: 'This event appears to be outside Davao City and Samal.',
+    };
+  }
+
+  const endMs = Date.parse(item.end_at);
+  if (!Number.isFinite(endMs) || endMs < Date.now()) {
+    return {
+      ok: false,
+      reason: 'past_event',
+      message: `"${item.title}" already ended (${formatManilaRange(item.start_at, item.end_at)}).`,
+    };
+  }
+
+  const sourceUrl = await pickResolvedSourceUrl(
+    [params.sourceUrlHint, item.source_url, ...groundingUrls],
+    hasImage ? item.title : null,
+  );
+
+  if (!sourceUrl) {
+    return {
+      ok: false,
+      reason: 'not_found',
+      message: 'Could not resolve a valid HTTPS source link for this event.',
+    };
+  }
+
+  return {
+    ok: true,
+    candidate: await finalizeCandidate(item, sourceUrl, verifiedOnWeb),
+  };
+}
+
+interface SerpApiEventItem {
+  title?: string;
+  date?: { start_date?: string; when?: string };
+  address?: string[];
+  venue?: { name?: string };
+  link?: string;
+  description?: string;
+  thumbnail?: string;
+  image?: string;
+  ticket_info?: Array<{ source?: string; link?: string; link_type?: string }>;
+}
+
+interface SerpApiEventsPayload {
+  events_results?: SerpApiEventItem[];
+  error?: string;
+}
+
+interface SerpApiOrganicResult {
+  title?: string;
+  link?: string;
+  snippet?: string;
+  date?: string;
+  thumbnail?: string;
+}
+
+interface SerpApiOrganicPayload {
+  organic_results?: SerpApiOrganicResult[];
+  error?: string;
+}
+
+async function fetchSerpApiGoogleEvents(
+  apiKey: string,
+): Promise<SerpApiEventItem[]> {
+  const queries: Array<Record<string, string>> = [
+    { engine: 'google_events', q: 'Events in Davao City', gl: 'ph', hl: 'en' },
+    {
+      engine: 'google_events',
+      q: 'Events in Davao City',
+      htichips: 'date:next_month',
+      gl: 'ph',
+      hl: 'en',
+    },
+  ];
+
+  const settled = await Promise.allSettled(
+    queries.map(async (q) => {
+      const qs = new URLSearchParams({ ...q, api_key: apiKey });
+      const res = await fetch(`https://serpapi.com/search.json?${qs.toString()}`, {
+        signal: AbortSignal.timeout(15_000),
+      });
+      const payload = (await res.json()) as SerpApiEventsPayload;
+      if (!res.ok || payload.error) {
+        throw new Error(
+          payload.error ?? `SerpApi google_events failed with HTTP ${res.status}`,
+        );
+      }
+      return payload.events_results ?? [];
+    }),
+  );
+
+  const items: SerpApiEventItem[] = [];
+  for (const outcome of settled) {
+    if (outcome.status === 'fulfilled') {
+      items.push(...outcome.value);
+    }
+  }
+  return items;
+}
+
+const GENERIC_ALLEVENTS_PATH_RE =
+  /^\/davao\/(all|today|tomorrow|this-weekend|this-week|this-month|free|davao\+city|music|sports|food-drinks|business|workshops|parties|concerts)?\/?$/i;
+
+async function fetchSerpApiAllEventsDavao(
+  apiKey: string,
+  yearRange: string,
+): Promise<SerpApiOrganicResult[]> {
+  const qs = new URLSearchParams({
+    engine: 'google',
+    q: `site:allevents.in/davao/ ${yearRange}`,
+    gl: 'ph',
+    hl: 'en',
+    num: '20',
+    api_key: apiKey,
+  });
+  const res = await fetch(`https://serpapi.com/search.json?${qs.toString()}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  const payload = (await res.json()) as SerpApiOrganicPayload;
+  if (!res.ok || payload.error) {
+    throw new Error(
+      payload.error ?? `SerpApi organic failed with HTTP ${res.status}`,
+    );
+  }
+  return (payload.organic_results ?? []).filter((r) => {
+    if (!r.link?.startsWith('https://')) return false;
+    try {
+      const u = new URL(r.link);
+      return !GENERIC_ALLEVENTS_PATH_RE.test(u.pathname);
+    } catch {
+      return false;
+    }
+  });
+}
+
+const ACADEMIC_SPAM_TITLE_RE =
+  /^(international|world|global)\s+conference\s+on\b/i;
+
+function isGenericDirectoryUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    const path = u.pathname.replace(/\/+$/, '');
+    if (path === '' || path === '/davao' || path === '/events') return true;
+    if (GENERIC_ALLEVENTS_PATH_RE.test(u.pathname)) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function pickGoogleEventLink(ev: SerpApiEventItem, title: string): string {
+  const candidates: Array<string | undefined> = [
+    ...(ev.ticket_info ?? []).map((t) => t.link),
+    ev.link,
+  ];
+  for (const raw of candidates) {
+    const clean = sanitizeHttpsUrl(raw);
+    if (clean && !isGenericDirectoryUrl(clean)) return clean;
+  }
+  // Unique clickable fallback so events sharing a generic directory link (e.g. /davao/all) don't collide.
+  return `https://www.google.com/search?q=${encodeURIComponent(`${title} Davao`)}`;
+}
+
+const MONTH_MAP: Record<string, number> = {
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
+  may: 5,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function parseClockTime(
+  hourStr: string,
+  minStr: string | undefined,
+  ampm: string,
+): { hour: number; minute: number } {
+  let hour = Number(hourStr);
+  const minute = minStr ? Number(minStr) : 0;
+  const isPm = ampm.toLowerCase() === 'pm';
+  if (isPm && hour < 12) hour += 12;
+  if (!isPm && hour === 12) hour = 0;
+  return { hour: Math.min(23, Math.max(0, hour)), minute: Math.min(59, Math.max(0, minute)) };
+}
+
+function parseGoogleEventDates(
+  whenRaw: string,
+  startDateRaw: string,
+  todayIso: string,
+): { start_at: string; end_at: string } | null {
+  const combined = `${whenRaw} ${startDateRaw}`.trim();
+  if (!combined) return null;
+
+  const [todayY, todayM, todayD] = todayIso.split('-').map(Number);
+  let year = todayY;
+  let month = 0;
+  let day = 0;
+  let explicitYear = false;
+
+  if (/\btoday\b/i.test(combined)) {
+    month = todayM;
+    day = todayD;
+    explicitYear = true;
+  } else if (/\btomorrow\b/i.test(combined)) {
+    const tmr = new Date(
+      Date.UTC(todayY, todayM - 1, todayD) + 24 * 60 * 60 * 1000,
+    );
+    year = tmr.getUTCFullYear();
+    month = tmr.getUTCMonth() + 1;
+    day = tmr.getUTCDate();
+    explicitYear = true;
+  } else {
+    // Match both "Jan 10, 2027" and "10 Jan 2027" (PH/UK day-first format).
+    const monthFirst =
+      /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:(?:,|\s)+(20\d{2}))?/i.exec(
+        combined,
+      );
+    const dayFirst =
+      /\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:(?:,|\s)+(20\d{2}))?/i.exec(
+        combined,
+      );
+
+    if (monthFirst) {
+      month = MONTH_MAP[monthFirst[1].toLowerCase()] ?? 0;
+      day = Number(monthFirst[2]);
+      if (monthFirst[3]) {
+        year = Number(monthFirst[3]);
+        explicitYear = true;
+      }
+    } else if (dayFirst) {
+      day = Number(dayFirst[1]);
+      month = MONTH_MAP[dayFirst[2].toLowerCase()] ?? 0;
+      if (dayFirst[3]) {
+        year = Number(dayFirst[3]);
+        explicitYear = true;
+      }
+    } else {
+      return null;
+    }
+  }
+
+  if (!month || !Number.isFinite(day) || day < 1 || day > 31) return null;
+
+  if (!explicitYear) {
+    if (month < todayM || (month === todayM && day < todayD)) {
+      year = todayY + 1;
+    }
+  }
+
+  const timeMatches = [
+    ...whenRaw.matchAll(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/gi),
+  ];
+
+  let startHour = 9;
+  let startMin = 0;
+  let endHour = 17;
+  let endMin = 0;
+
+  if (timeMatches.length >= 2) {
+    const s = parseClockTime(
+      timeMatches[0][1],
+      timeMatches[0][2],
+      timeMatches[0][3],
+    );
+    const e = parseClockTime(
+      timeMatches[1][1],
+      timeMatches[1][2],
+      timeMatches[1][3],
+    );
+    startHour = s.hour;
+    startMin = s.minute;
+    endHour = e.hour;
+    endMin = e.minute;
+  } else if (timeMatches.length === 1) {
+    const s = parseClockTime(
+      timeMatches[0][1],
+      timeMatches[0][2],
+      timeMatches[0][3],
+    );
+    startHour = s.hour;
+    startMin = s.minute;
+    endHour = Math.min(23, s.hour + 3);
+    endMin = s.minute;
+  }
+
+  const startIso = `${year}-${pad2(month)}-${pad2(day)}T${pad2(startHour)}:${pad2(startMin)}:00+08:00`;
+  const startMs = Date.parse(startIso);
+  if (!Number.isFinite(startMs)) return null;
+
+  let endIso = `${year}-${pad2(month)}-${pad2(day)}T${pad2(endHour)}:${pad2(endMin)}:00+08:00`;
+  const endMs = Date.parse(endIso);
+  if (!Number.isFinite(endMs) || endMs < startMs) {
+    endIso = new Date(startMs + 3 * 60 * 60 * 1000).toISOString().replace('Z', '');
+    // Keep +08:00 offset cleanly
+    const plus3 = new Date(startMs + 3 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000);
+    endIso = `${plus3.getUTCFullYear()}-${pad2(plus3.getUTCMonth() + 1)}-${pad2(plus3.getUTCDate())}T${pad2(plus3.getUTCHours())}:${pad2(plus3.getUTCMinutes())}:00+08:00`;
+  }
+
+  return { start_at: startIso, end_at: endIso };
+}
+
+function inferCategoryFromText(text: string): IngestCategory {
+  const lower = text.toLowerCase();
+  if (/\b(run|marathon|triathlon|sprint|swim|aquatic|fun run|takbo|race|tournament|basketball|volleyball|badminton|cycling|sports)\b/.test(lower)) {
+    return 'sports';
+  }
+  if (/\b(concert|live music|band|gig|tour|dj|symphony|choir|sing|acoustic|music)\b/.test(lower)) {
+    return 'music';
+  }
+  if (/\b(food|wofex|culinary|coffee|dining|buffet|tasting|feast|brew)\b/.test(lower)) {
+    return 'food';
+  }
+  if (/\b(market|bazaar|pop-up|popup|tiangge|flea|expo|fair|trade show)\b/.test(lower)) {
+    return 'market';
+  }
+  if (/\b(festival|fiesta|kadayawan|pasko|araw ng davao|parade|carnival)\b/.test(lower)) {
+    return 'festival';
+  }
+  return 'community';
+}
+
+function inferAreaFromText(text: string): IngestArea {
+  const lower = text.toLowerCase();
+  if (/\b(samal|igacos|babak|kaputian|peñaplata|penaplata)\b/.test(lower)) {
+    return 'samal';
+  }
+  if (/\b(coastal|times beach|bucana|bago aplaya)\b/.test(lower)) {
+    return 'coastal-road';
+  }
+  if (/\b(lanang|bajada|abreeza|smx|azuela|obrero|usep|damosa|mamay)\b/.test(lower)) {
+    return 'bajada-lanang';
+  }
+  if (/\b(matina|talomo|ecoland|tulip|las terrazas|bago gallera|maa|bangkal)\b/.test(lower)) {
+    return 'matina-talomo';
+  }
+  if (/\b(buhangin|cabantian|milan|tigatto|indangan)\b/.test(lower)) {
+    return 'buhangin-cabantian';
+  }
+  if (/\b(toril|mintal|calinan|tugbok|catalunan)\b/.test(lower)) {
+    return 'toril-mintal';
+  }
+  return 'downtown-poblacion';
+}
+
+function cleanPlainFallbackDescription(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/\s+/g, ' ').trim();
+  if (cleaned.length < 10) return null;
+  return cleaned.length > 380 ? `${cleaned.slice(0, 377).trim()}...` : cleaned;
+}
+
+const POLISH_BATCH_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    items: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          idx: { type: 'INTEGER' },
+          category: { type: 'STRING', enum: [...CATEGORIES] },
+          description: { type: 'STRING' },
+        },
+        required: ['idx', 'category', 'description'],
+      },
+    },
+  },
+  required: ['items'],
+};
+
+export async function discoverDavaoEventsWithGemini(params: {
+  apiKey: string;
+  model?: string;
+  tavilyApiKey?: string;
+  serpApiKey?: string;
+  maxEvents?: number;
+}): Promise<ExtractedEventCandidate[]> {
+  const model =
+    params.model ?? Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash-lite';
+  const serpApiKey =
+    params.serpApiKey ?? Deno.env.get('SERPAPI_API_KEY')?.trim() ?? undefined;
+  const tavilyApiKey =
+    params.tavilyApiKey ?? Deno.env.get('TAVILY_API_KEY')?.trim() ?? undefined;
+  const maxEvents = params.maxEvents ?? (serpApiKey ? 15 : 6);
+  const todayIso = manilaTodayIso();
+  const nowMs = Date.now();
+  const year = todayIso.slice(0, 4);
+  const nextYear = String(Number(year) + 1);
+  const yearRange = `${year} OR ${nextYear}`;
+
+  if (serpApiKey) {
+    const existingUrls = new Set<string>();
+    const existingRows: Array<{ title: string; start_at: string }> = [];
+    try {
+      const admin = createAdminClient();
+      const { data } = await admin
+        .from('events')
+        .select('title, start_at, source_url')
+        .in('status', ['pending', 'published', 'rejected'])
+        .limit(500);
+      for (const row of (data ?? []) as Array<{
+        title: string;
+        start_at: string;
+        source_url: string;
+      }>) {
+        if (row.source_url) existingUrls.add(row.source_url.trim());
+        if (row.title && row.start_at) {
+          existingRows.push({ title: row.title, start_at: row.start_at });
+        }
+      }
+    } catch {
+      // Non-fatal; DB dedupe still runs on insert.
+    }
+
+    const [eventsOutcome, allEventsOutcome, tavilyOutcome] =
+      await Promise.allSettled([
+        fetchSerpApiGoogleEvents(serpApiKey),
+        fetchSerpApiAllEventsDavao(serpApiKey, yearRange),
+        tavilyApiKey
+          ? searchWithTavily(
+              tavilyApiKey,
+              `(site:facebook.com OR site:instagram.com OR site:tiktok.com) "Davao" upcoming event OR concert OR market OR "fun run" OR pop-up ${yearRange}`,
+              6,
+            )
+          : Promise.resolve({ contextText: '', urls: [] as string[] }),
+      ]);
+
+    const googleEventsRaw =
+      eventsOutcome.status === 'fulfilled' ? eventsOutcome.value : [];
+    const allEventsRaw =
+      allEventsOutcome.status === 'fulfilled' ? allEventsOutcome.value : [];
+    const tavilyRaw =
+      tavilyOutcome.status === 'fulfilled'
+        ? tavilyOutcome.value
+        : { contextText: '', urls: [] as string[] };
+
+    if (eventsOutcome.status === 'rejected') {
+      console.warn('SerpApi google_events failed:', eventsOutcome.reason);
+    }
+    if (allEventsOutcome.status === 'rejected') {
+      console.warn('SerpApi allevents organic failed:', allEventsOutcome.reason);
+    }
+    if (tavilyOutcome.status === 'rejected') {
+      console.warn('Tavily social failed:', tavilyOutcome.reason);
+    }
+
+    console.info(
+      `discover sources: google_events=${googleEventsRaw.length} allevents=${allEventsRaw.length} tavily=${tavilyRaw.urls.length} existing_db=${existingRows.length}`,
+    );
+
+    const results: ExtractedEventCandidate[] = [];
+    const seenUrls = new Set<string>(existingUrls);
+
+    const isDupOfExistingOrBatch = (title: string, startMs: number): boolean => {
+      const windowMs = 3 * 24 * 60 * 60 * 1000;
+      for (const row of existingRows) {
+        const rowMs = Date.parse(row.start_at);
+        if (
+          Number.isFinite(rowMs) &&
+          Math.abs(rowMs - startMs) <= windowMs &&
+          titlesFuzzyMatch(row.title, title)
+        ) {
+          return true;
+        }
+      }
+      for (const item of results) {
+        const itemMs = Date.parse(item.start_at);
+        if (
+          Number.isFinite(itemMs) &&
+          Math.abs(itemMs - startMs) <= windowMs &&
+          titlesFuzzyMatch(item.title, title)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // 1. Deterministic parse of ALL SerpApi google_events (immune to LLM array truncation).
+    let parsedGoogleCount = 0;
+    let skippedLink = 0;
+    let skippedDate = 0;
+    let skippedPast = 0;
+    let skippedDup = 0;
+    let sampleUnparsedDate = '';
+    for (const ev of googleEventsRaw) {
+      if (results.length >= maxEvents) break;
+      const title = ev.title?.trim();
+      if (!title || title.length < 3) continue;
+      if (ACADEMIC_SPAM_TITLE_RE.test(title)) continue;
+
+      const bestLink = pickGoogleEventLink(ev, title);
+      if (seenUrls.has(bestLink)) {
+        skippedLink += 1;
+        continue;
+      }
+
+      const dates = parseGoogleEventDates(
+        ev.date?.when ?? '',
+        ev.date?.start_date ?? '',
+        todayIso,
+      );
+      if (!dates) {
+        skippedDate += 1;
+        if (!sampleUnparsedDate) {
+          sampleUnparsedDate = `${ev.date?.when ?? ''} | ${ev.date?.start_date ?? ''}`;
+        }
+        continue;
+      }
+
+      const startMs = Date.parse(dates.start_at);
+      const endMs = Date.parse(dates.end_at);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < nowMs) {
+        skippedPast += 1;
+        continue;
+      }
+      if (isDupOfExistingOrBatch(title, startMs)) {
+        skippedDup += 1;
+        continue;
+      }
+
+      const venueRaw =
+        ev.venue?.name?.trim() || ev.address?.[0]?.trim() || 'Davao City';
+      const addressText = [venueRaw, ...(ev.address ?? [])].join(' ');
+      const matchedVenue = matchDavaoVenue(venueRaw);
+      const geocoded = matchedVenue ? null : await geocodeDavaoVenue(venueRaw);
+      const thumb = sanitizeHttpsUrl(ev.image?.trim() || ev.thumbnail?.trim());
+
+      seenUrls.add(bestLink);
+      parsedGoogleCount += 1;
+      results.push({
+        title: title.slice(0, 120),
+        description: cleanPlainFallbackDescription(ev.description),
+        category: inferCategoryFromText(`${title} ${ev.description ?? ''}`),
+        area: matchedVenue ? matchedVenue.area : inferAreaFromText(addressText),
+        venue_name: venueRaw.slice(0, 120),
+        lat: matchedVenue ? matchedVenue.lat : (geocoded?.lat ?? null),
+        lng: matchedVenue ? matchedVenue.lng : (geocoded?.lng ?? null),
+        start_at: dates.start_at,
+        end_at: dates.end_at,
+        entry_fee: 'See link',
+        source_url: bestLink,
+        is_davao: true,
+        confidence: 'high',
+        verified_on_web: true,
+        thumbnail_url: thumb,
+      });
+    }
+
+    // 2. Polish descriptions & categories in 1 lightweight Gemini call (non-fatal if skipped/truncated).
+    if (results.length > 0) {
+      try {
+        const polishInput = results.map((r, idx) => ({
+          idx,
+          title: r.title,
+          venue: r.venue_name,
+          raw_description: r.description ?? '',
+        }));
+        const polishPrompt = [
+          `For each Davao/Samal event below, return its exact idx, best category, and a clean 1–2 sentence plain-text description (<=350 chars) following all humanizer rules (no hype words, no em-dashes, no emojis, no markdown, no invented details). Return an entry for every idx.`,
+          JSON.stringify(polishInput),
+        ].join('\n\n');
+
+        const polished = await callGeminiApi({
+          apiKey: params.apiKey,
+          model,
+          systemInstruction: buildSystemInstruction(todayIso),
+          parts: [{ text: polishPrompt }],
+          responseSchema: POLISH_BATCH_SCHEMA,
+          useGoogleSearch: false,
+        });
+        const parsedPolish = JSON.parse(stripJsonFences(polished.text)) as {
+          items?: Array<{ idx?: number; category?: string; description?: string }>;
+        };
+        for (const p of parsedPolish.items ?? []) {
+          if (
+            typeof p.idx === 'number' &&
+            p.idx >= 0 &&
+            p.idx < results.length
+          ) {
+            const target = results[p.idx];
+            if (p.description?.trim()) {
+              target.description = p.description.trim().slice(0, 400);
+            }
+            if (
+              p.category &&
+              (CATEGORIES as readonly string[]).includes(p.category)
+            ) {
+              target.category = p.category as IngestCategory;
+            }
+          }
+        }
+      } catch (polishErr) {
+        console.warn('discover polish step failed (keeping deterministic items):', polishErr);
+      }
+    }
+
+    // 3. Extract any additional upcoming events from AllEvents organic + Tavily social results.
+    let extraExtractedCount = 0;
+    if (results.length < maxEvents) {
+      const extraSections: string[] = [];
+      const extraThumbByUrl = new Map<string, string>();
+      const freshAllEvents = allEventsRaw
+        .map((r) => {
+          const link = r.link?.trim() ?? '';
+          const thumb = r.thumbnail?.trim() ?? '';
+          if (link && thumb) extraThumbByUrl.set(link, thumb);
+          return {
+            title: r.title ?? '',
+            url: link,
+            date_hint: r.date ?? '',
+            snippet: (r.snippet ?? '').slice(0, 280),
+          };
+        })
+        .filter((r) => r.title && r.url && !seenUrls.has(r.url))
+        .slice(0, 15);
+
+      if (freshAllEvents.length > 0) {
+        extraSections.push(
+          `AllEvents Davao Results JSON:\n${JSON.stringify(freshAllEvents)}`,
+        );
+      }
+      if (tavilyRaw.urls.length > 0 && tavilyRaw.contextText) {
+        extraSections.push(`Social Search Results:\n${tavilyRaw.contextText}`);
+      }
+
+      if (extraSections.length > 0) {
+        try {
+          const remaining = maxEvents - results.length;
+          const extraPrompt = [
+            `Extract up to ${remaining} distinct upcoming public events in Davao City or Samal (IGaCoS) ending on or after ${todayIso} using ONLY the results below.`,
+            `Rules:`,
+            `- Skip past events, academic conferences, or items without a real upcoming date.`,
+            `- If a month/day has no year, infer the next upcoming occurrence on or after ${todayIso} (Jan–Nov after Dec ${year} are in ${nextYear}).`,
+            `- If only a date is given, use 09:00:00+08:00 to 17:00:00+08:00; if only start time is given, add 3 hours for end_at.`,
+            `- Keep each item's exact event URL as source_url and write a clean humanized description.`,
+            '',
+            extraSections.join('\n\n'),
+          ].join('\n');
+
+          const extraRes = await callGeminiApi({
+            apiKey: params.apiKey,
+            model,
+            systemInstruction: buildSystemInstruction(todayIso),
+            parts: [{ text: extraPrompt }],
+            responseSchema: DISCOVERY_RESPONSE_SCHEMA,
+            useGoogleSearch: false,
+          });
+          const extraParsed = GeminiDiscoveryResponseSchema.safeParse(
+            JSON.parse(stripJsonFences(extraRes.text)),
+          );
+          if (extraParsed.success) {
+            for (const item of extraParsed.data.events) {
+              if (results.length >= maxEvents) break;
+              if (!item.is_davao || ACADEMIC_SPAM_TITLE_RE.test(item.title)) {
+                continue;
+              }
+              const startMs = Date.parse(item.start_at);
+              const endMs = Date.parse(item.end_at);
+              if (
+                !Number.isFinite(startMs) ||
+                !Number.isFinite(endMs) ||
+                endMs < nowMs
+              ) {
+                continue;
+              }
+              const sourceUrl = await pickResolvedSourceUrl(
+                [item.source_url],
+                null,
+              );
+              if (
+                !sourceUrl ||
+                isGenericDirectoryUrl(sourceUrl) ||
+                seenUrls.has(sourceUrl)
+              ) {
+                continue;
+              }
+              if (isDupOfExistingOrBatch(item.title, startMs)) continue;
+
+              seenUrls.add(sourceUrl);
+              const finalized = await finalizeCandidate(item, sourceUrl, true);
+              results.push({
+                ...finalized,
+                thumbnail_url: extraThumbByUrl.get(sourceUrl) ?? null,
+              });
+              extraExtractedCount += 1;
+            }
+          }
+        } catch (extraErr) {
+          console.warn('discover extra AllEvents/Tavily pass failed:', extraErr);
+        }
+      }
+    }
+
+    console.info(
+      `discover deterministic_google=${parsedGoogleCount} extra_allevents_social=${extraExtractedCount} returning=${results.length} skipped_link=${skippedLink} skipped_date=${skippedDate} skipped_past=${skippedPast} skipped_dup=${skippedDup} sample_date="${sampleUnparsedDate}"`,
+    );
+
+    results.sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+    return results.slice(0, maxEvents);
+  }
+
+  const queries = tavilyApiKey
+    ? [
+        `(site:allevents.in/davao OR site:veent.net OR site:pinoyfitness.com OR site:ticketmelon.com OR site:eventbrite.com) Davao upcoming event ${yearRange}`,
+        `(site:facebook.com OR site:instagram.com OR site:tiktok.com) "Davao" upcoming event OR concert OR market OR "fun run" OR pop-up ${yearRange}`,
+        `upcoming public events markets concerts fun run food fair Davao City Samal ${todayIso.slice(0, 7)}`,
+      ]
+    : [
+        `Find upcoming public markets, pop-ups, food fairs, and festivals in Davao City or Samal (IGaCoS) starting on or after ${todayIso}. Return up to 4 verified upcoming events with real dates, venues, and source links.`,
+        `Find upcoming live music gigs, concerts, and community gatherings in Davao City or Samal (IGaCoS) starting on or after ${todayIso}. Return up to 4 verified upcoming events with real dates, venues, and source links.`,
+        `Find upcoming fun runs, marathons, sports tournaments, and outdoor events in Davao City or Samal (IGaCoS) starting on or after ${todayIso}. Return up to 4 verified upcoming events with real dates, venues, and source links.`,
+      ];
+
+  const settled = await Promise.allSettled(
+    queries.map(async (q) => {
+      if (tavilyApiKey) {
+        const searchRes = await searchWithTavily(tavilyApiKey, q, 6);
+        if (searchRes.urls.length === 0 || !searchRes.contextText) {
+          return { text: '{"events":[]}', groundingUrls: [] as string[] };
+        }
+        const prompt = `Extract up to 4 verified upcoming public events in Davao City or Samal (IGaCoS) ending on or after ${todayIso} using ONLY the web search results below. Skip past events or results without real event dates. Always prefer a specific event page URL over a generic city directory URL.\n\nWeb search results:\n${searchRes.contextText}`;
+        const res = await callGeminiApi({
+          apiKey: params.apiKey,
+          model,
+          systemInstruction: buildSystemInstruction(todayIso),
+          parts: [{ text: prompt }],
+          responseSchema: DISCOVERY_RESPONSE_SCHEMA,
+          useGoogleSearch: false,
+        });
+        return { text: res.text, groundingUrls: searchRes.urls };
+      }
+
+      return callGeminiApi({
+        apiKey: params.apiKey,
+        model,
+        systemInstruction: buildSystemInstruction(todayIso),
+        parts: [{ text: q }],
+        responseSchema: DISCOVERY_RESPONSE_SCHEMA,
+        useGoogleSearch: true,
+      });
+    }),
+  );
+
+  const results: ExtractedEventCandidate[] = [];
+  const seenUrls = new Set<string>();
+  const seenTitleDates = new Set<string>();
+
+  for (const outcome of settled) {
+    if (outcome.status !== 'fulfilled') continue;
+    const { text, groundingUrls } = outcome.value;
+    if (groundingUrls.length === 0) continue;
+
+    let rawJson: unknown;
+    try {
+      rawJson = JSON.parse(stripJsonFences(text));
+    } catch {
+      continue;
+    }
+
+    const parsed = GeminiDiscoveryResponseSchema.safeParse(rawJson);
+    if (!parsed.success) continue;
+
+    for (const item of parsed.data.events) {
+      if (!item.is_davao) continue;
+      const startMs = Date.parse(item.start_at);
+      const endMs = Date.parse(item.end_at);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < nowMs) {
+        continue;
+      }
+
+      const sourceUrl = await pickResolvedSourceUrl(
+        [item.source_url, ...groundingUrls],
+        null,
+      );
+      if (!sourceUrl) continue;
+
+      const dateKey = manilaDateKey(item.start_at) ?? '';
+      const titleDateKey = `${normalizeTitle(item.title)}::${dateKey}`;
+      if (seenUrls.has(sourceUrl) || seenTitleDates.has(titleDateKey)) {
+        continue;
+      }
+
+      seenUrls.add(sourceUrl);
+      seenTitleDates.add(titleDateKey);
+      results.push(await finalizeCandidate(item, sourceUrl, true));
+    }
+  }
+
+  results.sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at));
+  return results.slice(0, maxEvents);
+}
+
+export async function findDuplicateEvent(
+  admin: ReturnType<typeof createClient>,
+  candidate: { source_url: string; title: string; start_at: string },
+): Promise<{ id: number; status: string } | null> {
+  const statuses = ['pending', 'published', 'rejected'];
+
+  const { data: byUrl, error: urlErr } = await admin
+    .from('events')
+    .select('id, status')
+    .eq('source_url', candidate.source_url)
+    .in('status', statuses)
+    .limit(1);
+
+  if (urlErr) {
+    throw new Error(`Duplicate check by URL failed: ${urlErr.message}`);
+  }
+  if (byUrl && byUrl.length > 0) {
+    const row = byUrl[0] as { id: number; status: string };
+    return { id: row.id, status: row.status };
+  }
+
+  const startMs = Date.parse(candidate.start_at);
+  if (!Number.isFinite(startMs)) return null;
+
+  // Check +-3 days around start_at so 1-day source discrepancies (e.g. Jan 16 vs Jan 17) still dedupe.
+  const windowMs = 3 * 24 * 60 * 60 * 1000;
+  const windowStart = new Date(startMs - windowMs).toISOString();
+  const windowEnd = new Date(startMs + windowMs).toISOString();
+
+  const { data: nearby, error: dayErr } = await admin
+    .from('events')
+    .select('id, title, status')
+    .gte('start_at', windowStart)
+    .lte('start_at', windowEnd)
+    .in('status', statuses)
+    .limit(100);
+
+  if (dayErr) {
+    throw new Error(`Duplicate check by date failed: ${dayErr.message}`);
+  }
+
+  for (const row of (nearby ?? []) as Array<{
+    id: number;
+    title: string;
+    status: string;
+  }>) {
+    if (titlesFuzzyMatch(row.title, candidate.title)) {
+      return { id: row.id, status: row.status };
+    }
+  }
+
+  return null;
+}
+
+const META_LOGIN_WALL_HOSTS = new Set([
+  'facebook.com',
+  'www.facebook.com',
+  'm.facebook.com',
+  'fb.com',
+  'www.fb.com',
+  'instagram.com',
+  'www.instagram.com',
+]);
+
+function extractOgImageFromHtml(html: string, baseUrl: string): string | null {
+  const patterns = [
+    /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i,
+    /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image(?::src)?["']/i,
+  ];
+
+  for (const re of patterns) {
+    const match = re.exec(html);
+    const raw = match?.[1]?.trim().replaceAll('&amp;', '&');
+    if (!raw) continue;
+    try {
+      const resolved = new URL(raw, baseUrl).toString();
+      if (!isPublicHttpsHost(resolved)) continue;
+      if (/(favicon|site-logo|default[-_]?og|avatar|sprite)/i.test(resolved)) {
+        continue;
+      }
+      return resolved;
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+async function downloadAndUploadImageUrl(
+  admin: ReturnType<typeof createClient>,
+  imageUrl: string,
+  title: string,
+  minBytes: number,
+): Promise<string | null> {
+  if (!isPublicHttpsHost(imageUrl)) return null;
+  const imgRes = await fetch(imageUrl, {
+    redirect: 'follow',
+    headers: { Accept: 'image/webp,image/jpeg,image/png,*/*' },
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!imgRes.ok) return null;
+
+  const rawMime = imgRes.headers
+    .get('content-type')
+    ?.split(';')[0]
+    ?.trim()
+    .toLowerCase();
+  if (!rawMime || !ALLOWED_MIMES[rawMime]) return null;
+
+  const bytes = new Uint8Array(await imgRes.arrayBuffer());
+  if (bytes.byteLength < minBytes || bytes.byteLength > MAX_POSTER_BYTES) {
+    return null;
+  }
+
+  const uploaded = await uploadPosterBytes(
+    admin,
+    makeSlug(title),
+    bytes,
+    rawMime,
+  );
+  return uploaded.publicUrl;
+}
+
+export async function tryFetchAndUploadPoster(
+  admin: ReturnType<typeof createClient>,
+  sourceUrl: string,
+  title: string,
+  preferredImageUrl?: string | null,
+): Promise<string | null> {
+  if (preferredImageUrl) {
+    try {
+      const fromPreferred = await downloadAndUploadImageUrl(
+        admin,
+        preferredImageUrl,
+        title,
+        3 * 1024,
+      );
+      if (fromPreferred) return fromPreferred;
+    } catch {
+      // Fall through to og:image extraction below.
+    }
+  }
+
+  if (!isPublicHttpsHost(sourceUrl)) return null;
+
+  try {
+    const host = new URL(sourceUrl).hostname.toLowerCase();
+    // Skip Meta login walls (datacenter fetches return generic logos or login redirects).
+    if (META_LOGIN_WALL_HOSTS.has(host)) return null;
+
+    const pageRes = await fetch(sourceUrl, {
+      redirect: 'follow',
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (compatible; LaagDVO-Bot/1.0; +https://laagdvo.com)',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!pageRes.ok) return null;
+    const ct = pageRes.headers.get('content-type')?.toLowerCase() ?? '';
+    if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
+      return null;
+    }
+
+    const html = (await pageRes.text()).slice(0, 200_000);
+    const imageUrl = extractOgImageFromHtml(html, pageRes.url || sourceUrl);
+    if (!imageUrl) return null;
+
+    return await downloadAndUploadImageUrl(admin, imageUrl, title, 8 * 1024);
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadPosterBytes(
+  admin: ReturnType<typeof createClient>,
+  slug: string,
+  bytes: Uint8Array,
+  mime: string,
+): Promise<{ publicUrl: string; path: string }> {
+  const ext = ALLOWED_MIMES[mime];
+  if (!ext) {
+    throw new Error('Poster must be image/webp, image/jpeg, or image/png.');
+  }
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_POSTER_BYTES) {
+    throw new Error('Poster must be under 2 MB.');
+  }
+
+  const path = `${slug}.${ext}`;
+  const { error } = await admin.storage.from('posters').upload(path, bytes, {
+    contentType: mime,
+    upsert: false,
+  });
+
+  if (error) {
+    throw new Error(`Poster upload failed: ${error.message}`);
+  }
+
+  const { data } = admin.storage.from('posters').getPublicUrl(path);
+  return { publicUrl: data.publicUrl, path };
+}
+
+export async function removePosterByUrl(
+  admin: ReturnType<typeof createClient>,
+  posterUrl: string | null,
+): Promise<void> {
+  if (!posterUrl) return;
+  const marker = '/storage/v1/object/public/posters/';
+  const idx = posterUrl.indexOf(marker);
+  if (idx === -1) return;
+
+  const rawPath = posterUrl.slice(idx + marker.length).split('?')[0];
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(rawPath).trim();
+  } catch {
+    return;
+  }
+
+  if (!decodedPath || decodedPath.includes('..')) return;
+  try {
+    await admin.storage.from('posters').remove([decodedPath]);
+  } catch {
+    // Best-effort storage cleanup
+  }
+}
+
+export async function insertPendingEvent(
+  admin: ReturnType<typeof createClient>,
+  candidate: ExtractedEventCandidate,
+  posterUrl: string | null,
+): Promise<{ id: number; slug: string }> {
+  const slug = makeSlug(candidate.title);
+
+  const { data, error } = await admin
+    .from('events')
+    .insert({
+      slug,
+      title: candidate.title,
+      description: candidate.description,
+      category: candidate.category,
+      area: candidate.area,
+      venue_name: candidate.venue_name,
+      lat: candidate.lat,
+      lng: candidate.lng,
+      start_at: candidate.start_at,
+      end_at: candidate.end_at,
+      is_recurring: false,
+      recurrence_days: null,
+      entry_fee: candidate.entry_fee,
+      poster_url: posterUrl,
+      source_url: candidate.source_url,
+      is_davao: true,
+      status: 'pending',
+    })
+    .select('id, slug')
+    .single();
+
+  if (error || !data) {
+    throw new Error(
+      `Failed to insert pending event: ${error?.message ?? 'no row returned'}`,
+    );
+  }
+
+  const row = data as { id: number; slug: string };
+  return { id: row.id, slug: row.slug };
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function formatManilaRange(startIso: string, endIso: string): string {
+  const startDate = new Date(startIso);
+  const endDate = new Date(endIso);
+  if (!Number.isFinite(startDate.getTime())) return startIso;
+
+  const dateFmt = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timeFmt = new Intl.DateTimeFormat('en-PH', {
+    timeZone: 'Asia/Manila',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const startKey = manilaDateKey(startIso);
+  const endKey = manilaDateKey(endIso);
+
+  if (!Number.isFinite(endDate.getTime()) || startIso === endIso) {
+    return `${dateFmt.format(startDate)} · ${timeFmt.format(startDate)} PHT`;
+  }
+
+  if (startKey && startKey === endKey) {
+    return `${dateFmt.format(startDate)} · ${timeFmt.format(startDate)} - ${timeFmt.format(endDate)} PHT`;
+  }
+
+  return `${dateFmt.format(startDate)}, ${timeFmt.format(startDate)} - ${dateFmt.format(endDate)}, ${timeFmt.format(endDate)} PHT`;
+}
+
+export function formatTelegramPreview(
+  event: {
+    id: number;
+    title: string;
+    description: string | null;
+    category: string;
+    area: string;
+    venue_name: string;
+    lat: number | null;
+    lng: number | null;
+    start_at: string;
+    end_at: string;
+    entry_fee: string;
+    source_url: string;
+    poster_url?: string | null;
+  },
+  meta: {
+    confidence?: string;
+    verifiedOnWeb?: boolean;
+    sourceLabel: string;
+  },
+): string {
+  const areaLabel =
+    AREA_LABELS[event.area as IngestArea] ?? event.area;
+  const pinStatus =
+    event.lat !== null && event.lng !== null
+      ? 'Pinned'
+      : 'Unpinned (set pin in Admin)';
+
+  const badges: string[] = [meta.sourceLabel];
+  if (meta.verifiedOnWeb === true) badges.push('Web-verified');
+  if (meta.verifiedOnWeb === false) badges.push('Poster-only');
+  if (meta.confidence) badges.push(`Confidence: ${meta.confidence}`);
+
+  const lines: string[] = [
+    `<b>${escapeHtml(event.title)}</b>`,
+    `<i>${escapeHtml(badges.join(' · '))}</i>`,
+    '',
+    `<b>When:</b> ${escapeHtml(formatManilaRange(event.start_at, event.end_at))}`,
+    `<b>Where:</b> ${escapeHtml(event.venue_name)} (${escapeHtml(areaLabel)})`,
+    `<b>Map:</b> ${escapeHtml(pinStatus)}`,
+    `<b>Category:</b> ${escapeHtml(event.category)} · <b>Fee:</b> ${escapeHtml(event.entry_fee)}`,
+    `<b>Source:</b> <a href="${escapeHtml(event.source_url)}">${escapeHtml(event.source_url)}</a>`,
+    `<b>Event ID:</b> #ev:${event.id}`,
+  ];
+
+  if (event.description) {
+    lines.push('', `<b>About:</b> ${escapeHtml(event.description)}`);
+  }
+
+  if (event.poster_url) {
+    lines.push('<b>Poster:</b> Attached');
+  } else {
+    lines.push('', 'Reply to this message with a poster photo to attach it.');
+  }
+
+  return lines.join('\n');
+}
+
+export function buildApprovalKeyboard(
+  eventId: number,
+  siteUrl?: string,
+): {
+  inline_keyboard: Array<
+    Array<{ text: string; callback_data?: string; url?: string }>
+  >;
+} {
+  const row1: Array<{ text: string; callback_data?: string; url?: string }> = [
+    { text: '✅ Publish', callback_data: `ev:${eventId}:pub` },
+    { text: '🕒 Keep Pending', callback_data: `ev:${eventId}:pen` },
+  ];
+  const row2: Array<{ text: string; callback_data?: string; url?: string }> = [
+    { text: '❌ Reject', callback_data: `ev:${eventId}:rej` },
+  ];
+
+  const trimmedSite = siteUrl?.trim();
+  if (trimmedSite) {
+    row2.push({
+      text: '✏️ Edit in Admin',
+      url: `${trimmedSite.replace(/\/$/, '')}/admin`,
+    });
+  }
+
+  return { inline_keyboard: [row1, row2] };
+}
+
+export async function sendTelegramMessage(
+  botToken: string,
+  chatId: number | string,
+  text: string,
+  replyMarkup?: unknown,
+): Promise<{ message_id: number }> {
+  const endpoint = `https://api.telegram.org/bot${botToken}/sendMessage`;
+  const body: Record<string, unknown> = {
+    chat_id: chatId,
+    text,
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: true },
+  };
+  if (replyMarkup !== undefined) {
+    body.reply_markup = replyMarkup;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15_000),
+  });
+
+  const data = (await res.json()) as {
+    ok?: boolean;
+    description?: string;
+    result?: { message_id?: number };
+  };
+
+  if (!res.ok || !data.ok || typeof data.result?.message_id !== 'number') {
+    throw new Error(
+      `Telegram sendMessage failed: ${data.description ?? `HTTP ${res.status}`}`,
+    );
+  }
+
+  return { message_id: data.result.message_id };
+}

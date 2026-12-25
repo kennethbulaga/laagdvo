@@ -1,0 +1,21 @@
+name: Daily Davao Event Discovery
+
+on:
+  schedule:
+    # 9:00 AM Asia/Manila (UTC+8)
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger daily-discover Edge Function
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "${SUPABASE_URL}/functions/v1/daily-discover" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json" \
+            -d '{}'
