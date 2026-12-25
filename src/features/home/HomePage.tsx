@@ -300,7 +300,7 @@ export function HomePage() {
       className="flex min-h-dvh flex-col bg-canvas lg:h-dvh lg:overflow-hidden"
     >
       {/* Crisp white header with Mt. Apo Green logo tile & primary + Submit CTA */}
-      <header className="sticky top-0 z-30 shrink-0 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-5">
+      <header className="sticky top-0 z-30 shrink-0 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,var(--safe-top))] lg:px-5">
         <div className="flex w-full items-center justify-between gap-3">
           <Link
             to="/"

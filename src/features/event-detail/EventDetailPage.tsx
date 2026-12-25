@@ -173,7 +173,7 @@ export function EventDetailPage() {
   return (
     <div className="flex min-h-dvh flex-col bg-canvas lg:bg-subtle">
       {/* Contextual Header matching Stitch EventDetail */}
-      <header className="sticky top-0 z-20 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top,0px))] lg:px-6">
+      <header className="sticky top-0 z-20 border-b-2 border-border-chunky bg-canvas px-4 pb-3 pt-[max(0.75rem,var(--safe-top))] lg:px-6">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-3 lg:max-w-5xl">
           <Link
             to="/"
@@ -288,7 +288,7 @@ export function EventDetailPage() {
                     </StickerBadge>
                   );
                 }
-                if (isEventOngoingNow(event)) {
+                if (expiry?.label || isEventOngoingNow(event)) {
                   return (
                     <StickerBadge
                       variant="brand"

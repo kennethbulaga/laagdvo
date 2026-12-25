@@ -77,25 +77,26 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
     expect(matchesWhenFilter(sundayRun, 'ongoing', nowMs)).toBe(false);
   });
 
-  it('computes urgency and expiry labels accurately in PH time', () => {
+  it('computes urgency and status labels accurately for 1-day and multi-day events in PH time', () => {
     const nowMs = Date.parse('2026-12-23T14:00:00+08:00');
 
-    const endsToday = {
+    // Multi-day ongoing events get expiry cues
+    const multiDayEndsToday = {
       start_at: '2026-12-20T10:00:00+08:00',
       end_at: '2026-12-23T22:00:00+08:00',
       is_recurring: false,
     };
-    expect(getEventExpiryInfo(endsToday, nowMs)).toMatchObject({
+    expect(getEventExpiryInfo(multiDayEndsToday, nowMs)).toMatchObject({
       label: 'LAST DAY!',
       urgent: true,
     });
 
-    const endsInTwoDays = {
+    const multiDayEndsInTwoDays = {
       start_at: '2026-12-01T16:00:00+08:00',
       end_at: '2026-12-25T22:00:00+08:00',
       is_recurring: false,
     };
-    expect(getEventExpiryInfo(endsInTwoDays, nowMs)).toMatchObject({
+    expect(getEventExpiryInfo(multiDayEndsInTwoDays, nowMs)).toMatchObject({
       label: 'ENDS IN 2D',
       urgent: true,
     });
@@ -110,13 +111,65 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
       urgent: false,
     });
 
+    // Multi-day event that hasn't started yet gets TODAY (if starting later today) or no badge
+    const multiDayStartsLaterToday = {
+      start_at: '2026-12-23T18:00:00+08:00',
+      end_at: '2026-12-25T22:00:00+08:00',
+      is_recurring: false,
+    };
+    expect(getEventExpiryInfo(multiDayStartsLaterToday, nowMs)).toMatchObject({
+      label: 'TODAY',
+      urgent: false,
+    });
+
+    const multiDayStartsTomorrow = {
+      start_at: '2026-12-24T10:00:00+08:00',
+      end_at: '2026-12-25T22:00:00+08:00',
+      is_recurring: false,
+    };
+    expect(getEventExpiryInfo(multiDayStartsTomorrow, nowMs)).toMatchObject({
+      label: '',
+      urgent: false,
+    });
+
+    // 1-day events never get LAST DAY! or ENDS IN Xd
+    const singleDayLiveNow = {
+      start_at: '2026-12-23T10:00:00+08:00',
+      end_at: '2026-12-23T21:00:00+08:00',
+      is_recurring: false,
+    };
+    expect(getEventExpiryInfo(singleDayLiveNow, nowMs)).toMatchObject({
+      label: 'HAPPENING NOW',
+      urgent: false,
+    });
+
+    const singleDayLaterToday = {
+      start_at: '2026-12-23T18:00:00+08:00',
+      end_at: '2026-12-23T21:00:00+08:00',
+      is_recurring: false,
+    };
+    expect(getEventExpiryInfo(singleDayLaterToday, nowMs)).toMatchObject({
+      label: 'TODAY',
+      urgent: false,
+    });
+
+    const singleDayInTwoDays = {
+      start_at: '2026-12-25T18:00:00+08:00',
+      end_at: '2026-12-25T21:00:00+08:00',
+      is_recurring: false,
+    };
+    expect(getEventExpiryInfo(singleDayInTwoDays, nowMs)).toMatchObject({
+      label: '',
+      urgent: false,
+    });
+
     expect(
-      getEventExpiryInfo({ ...endsToday, is_recurring: true }, nowMs),
+      getEventExpiryInfo({ ...multiDayEndsToday, is_recurring: true }, nowMs),
     ).toBeNull();
-    expect(isEventOngoingNow(endsToday, nowMs)).toBe(true);
-    expect(isEventOngoingNow({ ...endsToday, is_recurring: true }, nowMs)).toBe(
-      false,
-    );
+    expect(isEventOngoingNow(multiDayEndsToday, nowMs)).toBe(true);
+    expect(
+      isEventOngoingNow({ ...multiDayEndsToday, is_recurring: true }, nowMs),
+    ).toBe(false);
   });
 
   it('formats PH schedules including midnight, noon, ranges, and recurring days', () => {
@@ -152,8 +205,8 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
     expect(isFreeEntry('PHP 250')).toBe(false);
   });
 
-  it('orders published events by proximity: ongoing -> upcoming -> recurring -> expired', () => {
-    const nowMs = Date.parse('2026-12-24T12:00:00+08:00');
+  it('orders published events: today (live & later by start) -> ongoing multi-day -> upcoming -> recurring -> expired', () => {
+    const nowMs = Date.parse('2026-12-26T12:00:00+08:00');
     const list = [
       {
         title: 'Expired Earlier',
@@ -180,21 +233,33 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
         is_recurring: false,
       },
       {
-        title: 'Panayegon Dec 26',
+        title: 'Panayegon Evening',
         start_at: '2026-12-26T18:00:00+08:00',
         end_at: '2026-12-26T21:00:00+08:00',
         is_recurring: false,
       },
       {
+        title: 'City Hall Morning Fair',
+        start_at: '2026-12-26T09:00:00+08:00',
+        end_at: '2026-12-26T17:00:00+08:00',
+        is_recurring: false,
+      },
+      {
         title: 'Magsaysay Bazaar',
         start_at: '2026-12-01T10:00:00+08:00',
-        end_at: '2026-12-25T22:00:00+08:00',
+        end_at: '2026-12-27T22:00:00+08:00',
+        is_recurring: false,
+      },
+      {
+        title: 'New Year Eve Gig',
+        start_at: '2026-12-31T20:00:00+08:00',
+        end_at: '2027-01-01T01:00:00+08:00',
         is_recurring: false,
       },
       {
         title: 'Expired Yesterday',
         start_at: '2026-12-20T10:00:00+08:00',
-        end_at: '2026-12-23T22:00:00+08:00',
+        end_at: '2026-12-25T22:00:00+08:00',
         is_recurring: false,
       },
       {
@@ -210,9 +275,11 @@ describe('manila-time (Asia/Manila UTC+8)', () => {
       .map((e) => e.title);
 
     expect(sorted).toEqual([
+      'City Hall Morning Fair',
+      'Panayegon Evening',
       'Magsaysay Bazaar',
       'Coastal Bazaar',
-      'Panayegon Dec 26',
+      'New Year Eve Gig',
       'Boyce Avenue',
       'Car-Free Sunday',
       'Roxas Night Market',

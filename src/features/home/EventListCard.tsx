@@ -76,7 +76,7 @@ export const EventListCard = memo(function EventListCard({
               <span className="inline-flex items-center rounded-full border-2 border-danger bg-danger-pale px-2 py-0.5 font-allo-stamp text-[11px] font-black uppercase text-danger-deep">
                 {expiry.label}
               </span>
-            ) : ongoing ? (
+            ) : expiry?.label || ongoing ? (
               <span className="inline-flex items-center rounded-full border-2 border-brand-deep bg-brand-pale px-2 py-0.5 font-allo-stamp text-[11px] font-black uppercase text-ink-deep">
                 {expiry?.label || 'Ongoing'}
               </span>

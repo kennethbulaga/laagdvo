@@ -136,21 +136,37 @@ export function isEventOngoingNow(
 }
 
 /**
- * Sorts published events by proximity to nowMs:
- * ongoing (ending soonest) -> upcoming (starting soonest) -> recurring -> expired (most recently ended).
+ * Sorts published events by proximity to nowMs (Asia/Manila):
+ * today's events (live now & later today by start time) -> ongoing multi-day (ending soonest)
+ * -> upcoming (starting soonest) -> recurring -> expired (most recently ended).
  */
 export function comparePublishedByProximity(
   a: Pick<EventRecord, 'title' | 'start_at' | 'end_at' | 'is_recurring'>,
   b: Pick<EventRecord, 'title' | 'start_at' | 'end_at' | 'is_recurring'>,
   nowMs: number = Date.now(),
 ): number {
+  const nowParts = getManilaWallParts(nowMs);
+  const todayStart = manilaStartOfDayMs(
+    nowParts.year,
+    nowParts.month,
+    nowParts.day,
+  );
+  const todayEnd = todayStart + DAY_MS - 1;
+
   const rank = (e: typeof a) => {
-    if (e.is_recurring) return 2;
+    if (e.is_recurring) return 3;
     const start = Date.parse(e.start_at);
     const end = Date.parse(e.end_at);
-    if (start <= nowMs && end >= nowMs) return 0;
-    if (start > nowMs) return 1;
-    return 3;
+    if (end < nowMs) return 4;
+    // Starts today (live or later today) or an overnight <24h event still live now
+    if (
+      (start >= todayStart && start <= todayEnd) ||
+      (start <= nowMs && end - start < DAY_MS)
+    ) {
+      return 0;
+    }
+    if (start < todayStart) return 1;
+    return 2;
   };
 
   const ra = rank(a);
@@ -159,14 +175,26 @@ export function comparePublishedByProximity(
 
   if (ra === 0) {
     return (
+      Date.parse(a.start_at) - Date.parse(b.start_at) ||
       Date.parse(a.end_at) - Date.parse(b.end_at) ||
-      Date.parse(b.start_at) - Date.parse(a.start_at)
+      a.title.localeCompare(b.title)
     );
   }
   if (ra === 1) {
-    return Date.parse(a.start_at) - Date.parse(b.start_at);
+    return (
+      Date.parse(a.end_at) - Date.parse(b.end_at) ||
+      Date.parse(b.start_at) - Date.parse(a.start_at) ||
+      a.title.localeCompare(b.title)
+    );
   }
   if (ra === 2) {
+    return (
+      Date.parse(a.start_at) - Date.parse(b.start_at) ||
+      Date.parse(a.end_at) - Date.parse(b.end_at) ||
+      a.title.localeCompare(b.title)
+    );
+  }
+  if (ra === 3) {
     return a.title.localeCompare(b.title);
   }
   return Date.parse(b.end_at) - Date.parse(a.end_at);
@@ -178,39 +206,66 @@ export interface ExpiryBadgeInfo {
   untilText: string;
 }
 
-/** Computes a Manila-timezone expiry cue for non-recurring events (LAST DAY!, ENDS IN Xd, Until Jan 3). */
+/**
+ * Computes a Manila-timezone status/expiry cue for non-recurring events:
+ * - 1-day: HAPPENING NOW (live), TODAY (later today), or empty before event day.
+ * - Multi-day: TODAY (starts later today), LAST DAY! / ENDS IN Xd / UNTIL <date> once started, or empty before start day.
+ */
 export function getEventExpiryInfo(
   event: Pick<EventRecord, 'start_at' | 'end_at' | 'is_recurring'>,
   nowMs: number = Date.now(),
 ): ExpiryBadgeInfo | null {
   if (event.is_recurring) return null;
 
+  const startMs = Date.parse(event.start_at);
   const endMs = Date.parse(event.end_at);
-  if (!Number.isFinite(endMs) || endMs < nowMs) return null;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < nowMs) {
+    return null;
+  }
 
   const nowParts = getManilaWallParts(nowMs);
+  const startParts = getManilaWallParts(startMs);
   const endParts = getManilaWallParts(endMs);
-  const startParts = getManilaWallParts(Date.parse(event.start_at));
 
   const nowDayStart = manilaStartOfDayMs(
     nowParts.year,
     nowParts.month,
     nowParts.day,
   );
+  const startDayStart = manilaStartOfDayMs(
+    startParts.year,
+    startParts.month,
+    startParts.day,
+  );
   const endDayStart = manilaStartOfDayMs(
     endParts.year,
     endParts.month,
     endParts.day,
   );
-  const daysLeft = Math.round((endDayStart - nowDayStart) / DAY_MS);
   const untilDate = `${SHORT_MONTHS[endParts.month]} ${endParts.day}`;
   const untilText = `Auto-expires after ${untilDate}, ${endParts.year} · ${formatManilaTime(endParts.hour, endParts.minute)} (PH)`;
 
-  const isMultiDay =
-    startParts.year !== endParts.year ||
-    startParts.month !== endParts.month ||
-    startParts.day !== endParts.day;
+  const isMultiDay = startDayStart !== endDayStart;
+  const hasStarted = startMs <= nowMs;
 
+  if (!isMultiDay) {
+    if (hasStarted) {
+      return { label: 'HAPPENING NOW', urgent: false, untilText };
+    }
+    if (startDayStart === nowDayStart) {
+      return { label: 'TODAY', urgent: false, untilText };
+    }
+    return { label: '', urgent: false, untilText };
+  }
+
+  if (!hasStarted) {
+    if (startDayStart === nowDayStart) {
+      return { label: 'TODAY', urgent: false, untilText };
+    }
+    return { label: '', urgent: false, untilText };
+  }
+
+  const daysLeft = Math.round((endDayStart - nowDayStart) / DAY_MS);
   if (daysLeft === 0) {
     return { label: 'LAST DAY!', urgent: true, untilText };
   }
@@ -221,10 +276,7 @@ export function getEventExpiryInfo(
       untilText,
     };
   }
-  if (isMultiDay) {
-    return { label: `UNTIL ${untilDate.toUpperCase()}`, urgent: false, untilText };
-  }
-  return { label: '', urgent: false, untilText };
+  return { label: `UNTIL ${untilDate.toUpperCase()}`, urgent: false, untilText };
 }
 
 function formatManilaTime(hour: number, minute: number): string {

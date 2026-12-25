@@ -71,6 +71,14 @@
     color-scheme: light;
     --scrollbar-thumb: #8f8f8f;
     --scrollbar-track: #f2f2f2;
+    /* Only apply top safe-area inset in standalone/fullscreen PWA; FB/IG in-app WebViews misreport it below their own header */
+    --safe-top: 0px;
+  }
+
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+    }
   }
 
   html {
