@@ -56,6 +56,22 @@
     "aliases": ["addu", "ateneo de davao", "jacinto campus"]
   },
   {
+    "id": "suazo-bar",
+    "name": "Suazo Bar",
+    "area": "downtown-poblacion",
+    "lat": 7.0753,
+    "lng": 125.6186,
+    "aliases": ["suazo bar", "suazo", "d suazo"]
+  },
+  {
+    "id": "huckleberry-davao",
+    "name": "Huckleberry Southern Kitchen & Bar",
+    "area": "downtown-poblacion",
+    "lat": 7.0663,
+    "lng": 125.6087,
+    "aliases": ["huckleberry", "huckleberry southern kitchen", "oboza compound"]
+  },
+  {
     "id": "coastal-recreation-events-area",
     "name": "Davao Coastal Recreation and Events Area",
     "area": "coastal-road",
@@ -107,7 +123,7 @@
     "area": "matina-talomo",
     "lat": 7.0492,
     "lng": 125.5883,
-    "aliases": ["sm ecoland", "sm city davao", "sm davao", "ecoland"]
+    "aliases": ["sm ecoland", "sm city davao", "sm davao", "sm store ecoland", "sm annex davao", "ecoland"]
   },
   {
     "id": "davao-global-township",
@@ -142,12 +158,28 @@
     "aliases": ["crocodile park", "riverfront", "davao crocodile park", "maa riverfront"]
   },
   {
+    "id": "sunny-point",
+    "name": "Sunny Point Hotel & Apartelle",
+    "area": "matina-talomo",
+    "lat": 7.0943,
+    "lng": 125.5798,
+    "aliases": ["sunny point", "sunny point hotel", "sunny point maa"]
+  },
+  {
+    "id": "dusit-thani-davao",
+    "name": "Dusit Thani Residence Davao / dusitD2",
+    "area": "bajada-lanang",
+    "lat": 7.1093,
+    "lng": 125.6507,
+    "aliases": ["dusit thani", "dusitd2", "dusit thani residence davao", "dusit davao"]
+  },
+  {
     "id": "sm-lanang-smx",
     "name": "SM Lanang / SMX Convention Center Davao",
     "area": "bajada-lanang",
     "lat": 7.0988,
     "lng": 125.6311,
-    "aliases": ["sm lanang", "smx", "smx davao", "smx convention center", "sm lanang premier"]
+    "aliases": ["sm lanang", "sm store lanang", "the atrium sm lanang", "smx", "smx davao", "smx convention center", "sm lanang premier"]
   },
   {
     "id": "abreeza",
@@ -155,7 +187,7 @@
     "area": "bajada-lanang",
     "lat": 7.0912,
     "lng": 125.6118,
-    "aliases": ["abreeza", "ayala malls abreeza", "abreeza mall", "bajada"]
+    "aliases": ["abreeza", "ayala malls abreeza", "abreeza mall", "activity center abreeza", "bajada"]
   },
   {
     "id": "azuela-cove",

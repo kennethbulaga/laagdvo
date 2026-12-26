@@ -81,6 +81,22 @@ export const DAVAO_VENUES: readonly DavaoVenue[] = [
     aliases: ['addu', 'ateneo de davao', 'jacinto campus'],
   },
   {
+    id: 'suazo-bar',
+    name: 'Suazo Bar',
+    area: 'downtown-poblacion',
+    lat: 7.0753,
+    lng: 125.6186,
+    aliases: ['suazo bar', 'suazo', 'd suazo'],
+  },
+  {
+    id: 'huckleberry-davao',
+    name: 'Huckleberry Southern Kitchen & Bar',
+    area: 'downtown-poblacion',
+    lat: 7.0663,
+    lng: 125.6087,
+    aliases: ['huckleberry', 'huckleberry southern kitchen', 'oboza compound'],
+  },
+  {
     id: 'coastal-recreation-events-area',
     name: 'Davao Coastal Recreation and Events Area',
     area: 'coastal-road',
@@ -132,7 +148,7 @@ export const DAVAO_VENUES: readonly DavaoVenue[] = [
     area: 'matina-talomo',
     lat: 7.0492,
     lng: 125.5883,
-    aliases: ['sm ecoland', 'sm city davao', 'sm davao', 'ecoland'],
+    aliases: ['sm ecoland', 'sm city davao', 'sm davao', 'sm store ecoland', 'sm annex davao', 'ecoland'],
   },
   {
     id: 'davao-global-township',
@@ -167,12 +183,28 @@ export const DAVAO_VENUES: readonly DavaoVenue[] = [
     aliases: ['crocodile park', 'riverfront', 'davao crocodile park', 'maa riverfront'],
   },
   {
+    id: 'sunny-point',
+    name: 'Sunny Point Hotel & Apartelle',
+    area: 'matina-talomo',
+    lat: 7.0943,
+    lng: 125.5798,
+    aliases: ['sunny point', 'sunny point hotel', 'sunny point maa'],
+  },
+  {
+    id: 'dusit-thani-davao',
+    name: 'Dusit Thani Residence Davao / dusitD2',
+    area: 'bajada-lanang',
+    lat: 7.1093,
+    lng: 125.6507,
+    aliases: ['dusit thani', 'dusitd2', 'dusit thani residence davao', 'dusit davao'],
+  },
+  {
     id: 'sm-lanang-smx',
     name: 'SM Lanang / SMX Convention Center Davao',
     area: 'bajada-lanang',
     lat: 7.0988,
     lng: 125.6311,
-    aliases: ['sm lanang', 'smx', 'smx davao', 'smx convention center', 'sm lanang premier'],
+    aliases: ['sm lanang', 'sm store lanang', 'the atrium sm lanang', 'smx', 'smx davao', 'smx convention center', 'sm lanang premier'],
   },
   {
     id: 'abreeza',
@@ -180,7 +212,7 @@ export const DAVAO_VENUES: readonly DavaoVenue[] = [
     area: 'bajada-lanang',
     lat: 7.0912,
     lng: 125.6118,
-    aliases: ['abreeza', 'ayala malls abreeza', 'abreeza mall', 'bajada'],
+    aliases: ['abreeza', 'ayala malls abreeza', 'abreeza mall', 'activity center abreeza', 'bajada'],
   },
   {
     id: 'azuela-cove',
@@ -309,4 +341,28 @@ export function matchDavaoVenue(venueName: string): DavaoVenue | null {
   }
 
   return bestMatch;
+}
+
+const OUTSIDE_STANDALONE_TOWN_RE =
+  /^(santo\s+tomas|tagum(\s+city)?|panabo(\s+city)?|digos(\s+city)?|mati(\s+city)?|nabunturan|monkayo|kapalong|bansalan|malita|kidapawan(\s+city)?|general\s+santos(\s+city)?|gensan|koronadal(\s+city)?|butuan(\s+city)?|cagayan\s+de\s+oro(\s+city)?)$/i;
+
+const OUTSIDE_SUFFIX_TOWN_RE =
+  /(?:^|,\s*)(santo\s+tomas,?\s*davao|tagum\s+city|panabo\s+city|digos\s+city|mati\s+city|kidapawan\s+city|general\s+santos\s+city|cagayan\s+de\s+oro\s+city)\b/i;
+
+const DAVAO_OR_SAMAL_LOCALITY_RE =
+  /\b(davao(\s+city)?|samal|igacos|island\s+garden\s+city\s+of\s+samal|poblacion|talomo|buhangin|toril|agdao|baguio|calinan|marilog|paquibato|tugbok|bunawan|lanang|bajada|matina|ecoland|babak|pe[ñn]aplata)\b/i;
+
+export function isOutsideDavaoAndSamal(
+  venueName: string,
+  locality?: string,
+): boolean {
+  const cleanVenue = venueName.trim();
+  const cleanLoc = (locality ?? '').trim();
+  if (cleanLoc) {
+    if (OUTSIDE_STANDALONE_TOWN_RE.test(cleanLoc)) return true;
+    if (!DAVAO_OR_SAMAL_LOCALITY_RE.test(cleanLoc)) return true;
+  }
+  if (OUTSIDE_STANDALONE_TOWN_RE.test(cleanVenue)) return true;
+  if (OUTSIDE_SUFFIX_TOWN_RE.test(cleanVenue)) return true;
+  return false;
 }

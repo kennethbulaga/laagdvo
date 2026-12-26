@@ -13,3 +13,7 @@ verify_jwt = false
 [functions.daily-discover]
 # Scheduled cron verifies Authorization: Bearer CRON_SECRET via timingSafeEqual
 verify_jwt = false
+
+[functions.ingest-social]
+# Local social watcher verifies Authorization: Bearer CRON_SECRET via timingSafeEqual
+verify_jwt = false

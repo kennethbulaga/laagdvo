@@ -1,0 +1,104 @@
+[
+  {
+    "platform": "facebook",
+    "name": "SM Lanang",
+    "url": "https://www.facebook.com/smlanangpremier",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Abreeza",
+    "url": "https://www.facebook.com/AbreezaMall",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "SM City Davao",
+    "url": "https://www.facebook.com/smcitydavao",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "SMX Convention Center Davao",
+    "url": "https://www.facebook.com/SMXConventionCenterDavao",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Azuela Cove",
+    "url": "https://www.facebook.com/AzuelaCove",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Matina Town Square",
+    "url": "https://www.facebook.com/MatinaTownSquareDavao",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Three Yards Davao",
+    "url": "https://www.facebook.com/threeyards.dvo",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Huckleberry Davao",
+    "url": "https://www.facebook.com/HuckleberrySouthernKitchen",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "Davao City Tourism",
+    "url": "https://www.facebook.com/DavaoCityTourism",
+    "enabled": true
+  },
+  {
+    "platform": "facebook",
+    "name": "City Government of Davao",
+    "url": "https://www.facebook.com/davaocitygov",
+    "enabled": true
+  },
+  {
+    "platform": "instagram",
+    "name": "SM Lanang",
+    "url": "https://www.instagram.com/smlanang/",
+    "enabled": true
+  },
+  {
+    "platform": "instagram",
+    "name": "Abreeza",
+    "url": "https://www.instagram.com/abreezadavao/",
+    "enabled": true
+  },
+  {
+    "platform": "instagram",
+    "name": "Azuela Cove",
+    "url": "https://www.instagram.com/azuelacovedavao/",
+    "enabled": true
+  },
+  {
+    "platform": "instagram",
+    "name": "Three Yards Davao",
+    "url": "https://www.instagram.com/threeyards.dvo/",
+    "enabled": true
+  },
+  {
+    "platform": "instagram",
+    "name": "Huckleberry Davao",
+    "url": "https://www.instagram.com/huckleberry_davao/",
+    "enabled": true
+  },
+  {
+    "platform": "tiktok",
+    "name": "TikTok #davaoevents",
+    "url": "https://www.tiktok.com/tag/davaoevents",
+    "enabled": true
+  },
+  {
+    "platform": "tiktok",
+    "name": "TikTok #davaocityevents",
+    "url": "https://www.tiktok.com/tag/davaocityevents",
+    "enabled": true
+  }
+]
