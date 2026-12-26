@@ -36,13 +36,16 @@ export function buildEventJsonLd(
   event: EventRecord,
   canonicalUrl: string,
 ): Record<string, unknown> {
+  const isSamal = event.area === 'samal';
   const location: Record<string, unknown> = {
     '@type': 'Place',
     name: event.venue_name,
     address: {
       '@type': 'PostalAddress',
-      addressLocality: `${EVENT_AREA_LABELS[event.area]}, Davao City`,
-      addressRegion: 'Davao del Sur',
+      addressLocality: isSamal
+        ? 'Island Garden City of Samal'
+        : `${EVENT_AREA_LABELS[event.area]}, Davao City`,
+      addressRegion: isSamal ? 'Davao del Norte' : 'Davao del Sur',
       addressCountry: 'PH',
     },
   };

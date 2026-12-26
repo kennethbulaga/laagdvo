@@ -13,6 +13,7 @@
   "rewrites": [
     { "source": "/events/:slug", "destination": "/api/event-meta?slug=:slug" },
     { "source": "/sitemap.xml", "destination": "/api/sitemap" },
+    { "source": "/llms.txt", "destination": "/api/llms" },
     {
       "source": "/(.*)",
       "destination": "/index.html"
