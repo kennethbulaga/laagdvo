@@ -137,6 +137,7 @@ export function HomePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [nowMs] = useState(() => Date.now());
   const listRef = useRef<HTMLElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -160,8 +161,6 @@ export function HomePage() {
   useEffect(() => {
     if (getCachedPublishedEvents() !== null) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
     fetchPublishedEvents()
       .then((rows) => {
         if (!cancelled) setEvents(rows);
@@ -231,7 +230,6 @@ export function HomePage() {
   };
 
   const filteredEvents = useMemo(() => {
-    const nowMs = Date.now();
     const q = deferredSearchQuery.trim().toLowerCase();
     return events
       .filter((ev) => {
@@ -246,22 +244,16 @@ export function HomePage() {
         return true;
       })
       .sort((a, b) => comparePublishedByProximity(a, b, nowMs));
-  }, [events, area, category, when, deferredSearchQuery]);
+  }, [events, area, category, when, deferredSearchQuery, nowMs]);
 
   // Desktop map pin -> scroll matching list card into view
   useEffect(() => {
     if (!isDesktop || selectedEventId === null) return;
-    const idx = filteredEvents.findIndex((e) => e.id === selectedEventId);
-    if (idx === -1) return;
-    if (idx >= visibleCount) {
-      setVisibleCount(idx + 1);
-      return;
-    }
     const cardEl = listRef.current?.querySelector<HTMLElement>(
       `[data-event-id="${selectedEventId}"]`,
     );
     cardEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [isDesktop, selectedEventId, filteredEvents, visibleCount]);
+  }, [isDesktop, selectedEventId, visibleCount]);
 
   const hasActiveFilters =
     when !== 'all' ||
@@ -488,7 +480,17 @@ export function HomePage() {
                   selectedEventId={selectedEventId}
                   hoveredEventId={hoveredEventId}
                   onSelectEvent={(ev) => {
-                    if (ev) playOpen();
+                    if (ev) {
+                      playOpen();
+                      if (isDesktop) {
+                        const idx = filteredEvents.findIndex(
+                          (item) => item.id === ev.id,
+                        );
+                        if (idx >= visibleCount) {
+                          setVisibleCount(idx + 1);
+                        }
+                      }
+                    }
                     setSelectedEventId(ev ? ev.id : null);
                   }}
                   onHoverEvent={isDesktop ? setHoveredEventId : undefined}

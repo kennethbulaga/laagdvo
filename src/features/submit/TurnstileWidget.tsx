@@ -32,7 +32,9 @@ export interface TurnstileWidgetProps {
 export function TurnstileWidget({ onToken }: TurnstileWidgetProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onTokenRef = useRef(onToken);
-  onTokenRef.current = onToken;
+  useEffect(() => {
+    onTokenRef.current = onToken;
+  }, [onToken]);
   const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {

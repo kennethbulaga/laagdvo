@@ -119,7 +119,8 @@ export function AdminPage() {
     'all',
   );
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(supabase));
+  const [nowMs] = useState(() => Date.now());
   const [authedEmail, setAuthedEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
@@ -147,7 +148,6 @@ export function AdminPage() {
     }
 
     if (!supabase) {
-      setLoading(false);
       return;
     }
 
@@ -344,7 +344,6 @@ export function AdminPage() {
     }
   };
 
-  const nowMs = Date.now();
   const q = searchQuery.trim().toLowerCase();
   const activeEvents = events.filter((e) => e.status !== 'rejected');
   const livePublishedCount = events.filter(
@@ -624,6 +623,7 @@ export function AdminPage() {
                   <AdminEventRow
                     key={event.id}
                     event={event}
+                    nowMs={nowMs}
                     onApprove={() => handleModerate(event, 'published')}
                     onReject={() => handleModerate(event, 'rejected')}
                     onAssignVenue={(venueId) =>
@@ -716,6 +716,7 @@ function OpsMetricCard({
 
 function AdminEventRow({
   event,
+  nowMs,
   onApprove,
   onReject,
   onAssignVenue,
@@ -725,6 +726,7 @@ function AdminEventRow({
   onSaveDetails,
 }: {
   event: EventRecord;
+  nowMs: number;
   onApprove: () => void;
   onReject: () => void;
   onAssignVenue: (venueId: string) => void;
@@ -756,7 +758,7 @@ function AdminEventRow({
   const posterInputRef = useRef<HTMLInputElement | null>(null);
   const missingPin = event.lat === null || event.lng === null;
   const isExpired =
-    !event.is_recurring && Date.parse(event.end_at) < Date.now();
+    !event.is_recurring && Date.parse(event.end_at) < nowMs;
 
   const openDetailsEditor = () => {
     setDraftTitle(event.title);

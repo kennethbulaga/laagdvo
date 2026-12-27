@@ -220,9 +220,13 @@ export default function DavaoMapView({
     >
   >(new Map());
   const onSelectRef = useRef(onSelectEvent);
-  onSelectRef.current = onSelectEvent;
   const onHoverRef = useRef(onHoverEvent);
-  onHoverRef.current = onHoverEvent;
+  useEffect(() => {
+    onSelectRef.current = onSelectEvent;
+  }, [onSelectEvent]);
+  useEffect(() => {
+    onHoverRef.current = onHoverEvent;
+  }, [onHoverEvent]);
   const [webglSupported] = useState<boolean>(() => hasWebGL2Support());
   const [mapError, setMapError] = useState<string | null>(null);
 
@@ -274,11 +278,12 @@ export default function DavaoMapView({
     });
     resizeObserver.observe(containerRef.current);
 
+    const markers = markersRef.current;
     mapRef.current = map;
     return () => {
       resizeObserver.disconnect();
-      markersRef.current.forEach(({ marker }) => marker.remove());
-      markersRef.current.clear();
+      markers.forEach(({ marker }) => marker.remove());
+      markers.clear();
       map.remove();
       mapRef.current = null;
     };

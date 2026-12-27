@@ -53,6 +53,10 @@ function splitDescriptionParagraphs(text: string): string[] {
 
 export function EventDetailPage() {
   const { slug } = useParams<{ slug: string }>();
+  return <EventDetailContent key={slug ?? ''} slug={slug} />;
+}
+
+function EventDetailContent({ slug }: { slug: string | undefined }) {
   const [event, setEvent] = useState<EventRecord | null>(() =>
     slug ? getCachedEventBySlug(slug) : null,
   );
@@ -83,16 +87,8 @@ export function EventDetailPage() {
   });
 
   useEffect(() => {
-    if (!slug) return;
-    const cached = getCachedEventBySlug(slug);
-    if (cached) {
-      setEvent(cached);
-      setLoading(false);
-      return;
-    }
+    if (!slug || getCachedEventBySlug(slug)) return;
     let cancelled = false;
-    setLoading(true);
-    setError(null);
     fetchEventBySlug(slug)
       .then((found) => {
         if (!cancelled) setEvent(found);
