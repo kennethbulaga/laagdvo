@@ -102,7 +102,35 @@ export function checkEdgeFunctions(rootDir) {
           `${loc}: do not await runDiscover() inline inside a Telegram webhook handler (10s grammY timeout triggers duplicate retries); use scheduleBackground(runDiscover(ctx))`,
         );
       }
+      if (/api\.apify\.com\/v2\/acts\/.*run-sync/.test(line)) {
+        const memMatch = /[?&]memory=(\d+)/.exec(line);
+        if (!memMatch || Number(memMatch[1]) > 2048) {
+          errors.push(
+            `${loc}: Apify Actor calls must set memory=<=2048 to stay within the 8 GB free-tier concurrent RAM limit`,
+          );
+        }
+      }
+      if (
+        rel.endsWith('_shared/venues.ts') &&
+        /from\s+['"](?:npm|jsr):/.test(line)
+      ) {
+        errors.push(
+          `${loc}: keep _shared/venues.ts free of Deno npm:/jsr: imports so Vitest in Node can import pure venue/geo helpers directly`,
+        );
+      }
     });
+
+    if (rel.endsWith('_shared/ingest.ts')) {
+      const fnIdx = content.indexOf('export async function findDuplicateEvent');
+      if (fnIdx !== -1) {
+        const slice = content.slice(fnIdx, fnIdx + 2000);
+        if (!slice.includes(".gte('end_at'")) {
+          errors.push(
+            `${rel}: findDuplicateEvent must check [start_at, end_at] interval overlap (.gte('end_at', ...)) so ongoing multi-week events dedupe cleanly`,
+          );
+        }
+      }
+    }
   }
 
   // Ensure curated venues stay synced between src/data/davao-venues.json and supabase/functions/_shared/venues.ts.
