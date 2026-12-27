@@ -7,6 +7,8 @@ import {
   formatTelegramPreview,
   insertPendingEvent,
   makeSlug,
+  matchesImageMagicBytes,
+  readJsonBodyCapped,
   removePosterByUrl,
   sendTelegramMessage,
   timingSafeEqual,
@@ -14,6 +16,7 @@ import {
 } from '../_shared/ingest.ts';
 
 const MAX_IMAGE_BASE64_LEN = 2_800_000; // ~2 MB decoded
+const MAX_REQUEST_BODY_BYTES = 3_200_000;
 
 const SocialPostSchema = z.object({
   platform: z.enum(['facebook', 'instagram', 'tiktok']),
@@ -74,12 +77,11 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: 'Unauthorized' }, 401);
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  const bodyResult = await readJsonBodyCapped(req, MAX_REQUEST_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return jsonResponse({ error: bodyResult.error }, bodyResult.status);
   }
+  const rawBody = bodyResult.data;
 
   const parsed = SocialPostSchema.safeParse(rawBody);
   if (!parsed.success) {
@@ -129,6 +131,12 @@ Deno.serve(async (req) => {
         imageMime = payload.image_mime ?? 'image/jpeg';
       } catch {
         return jsonResponse({ error: 'Invalid image_base64 encoding' }, 400);
+      }
+      if (!matchesImageMagicBytes(imageBytes, imageMime)) {
+        return jsonResponse(
+          { error: 'Image bytes do not match declared image_mime' },
+          400,
+        );
       }
     }
 
@@ -228,9 +236,7 @@ Deno.serve(async (req) => {
       200,
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Social ingest failed';
     console.error('ingest-social error:', err);
-    return jsonResponse({ ok: false, error: message }, 500);
+    return jsonResponse({ ok: false, error: 'Social ingest failed' }, 500);
   }
 });

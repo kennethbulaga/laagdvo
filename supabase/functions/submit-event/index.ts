@@ -1,12 +1,46 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { z } from 'npm:zod@4';
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers':
-    'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://laagdvo.me',
+  'https://www.laagdvo.me',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+];
+
+const DEFAULT_TURNSTILE_HOSTNAMES = [
+  'laagdvo.me',
+  'www.laagdvo.me',
+  'localhost',
+  '127.0.0.1',
+];
+
+const MAX_REQUEST_BODY_BYTES = 3_200_000;
+
+function getAllowedOrigins(): Set<string> {
+  const configured = Deno.env.get('ALLOWED_ORIGINS')?.trim();
+  const list = configured
+    ? configured
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : DEFAULT_ALLOWED_ORIGINS;
+  return new Set(list);
+}
+
+function getCorsHeaders(req: Request): Record<string, string> {
+  const origin = req.headers.get('origin')?.trim() ?? '';
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Headers':
+      'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+  if (origin && getAllowedOrigins().has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
 
 const MAX_POSTER_BYTES = 2 * 1024 * 1024; // 2 MB (matches storage.buckets limit)
 const ALLOWED_MIMES: Record<string, string> = {
@@ -65,11 +99,91 @@ const SubmitPayloadSchema = z
     },
   );
 
-function jsonResponse(body: Record<string, unknown>, status: number) {
+function jsonResponse(
+  req: Request,
+  body: Record<string, unknown>,
+  status: number,
+) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+    headers: { ...getCorsHeaders(req), 'Content-Type': 'application/json' },
   });
+}
+
+function matchesImageMagicBytes(bytes: Uint8Array, mime: string): boolean {
+  if (mime === 'image/jpeg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === 'image/png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mime === 'image/webp') {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
+async function readJsonBodyCapped(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const declaredLen = Number(req.headers.get('content-length') ?? '');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    await req.body?.cancel();
+    return { ok: false, status: 413, error: 'Payload too large' };
+  }
+  if (!req.body) {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413, error: 'Payload too large' };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, data: JSON.parse(new TextDecoder().decode(buf)) };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
 }
 
 function makeSlug(title: string): string {
@@ -105,7 +219,19 @@ function decodeDataUrl(
   for (let i = 0; i < bin.length; i++) {
     bytes[i] = bin.charCodeAt(i);
   }
+  if (!matchesImageMagicBytes(bytes, mime)) return null;
   return { bytes, mime, ext };
+}
+
+function getAllowedTurnstileHostnames(): Set<string> {
+  const configured = Deno.env.get('TURNSTILE_ALLOWED_HOSTNAMES')?.trim();
+  const list = configured
+    ? configured
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+    : DEFAULT_TURNSTILE_HOSTNAMES;
+  return new Set(list);
 }
 
 async function verifyTurnstile(
@@ -123,16 +249,18 @@ async function verifyTurnstile(
     { method: 'POST', body: form },
   );
   if (!res.ok) return false;
-  const data = (await res.json()) as { success?: boolean };
-  return data.success === true;
+  const data = (await res.json()) as { success?: boolean; hostname?: string };
+  if (data.success !== true) return false;
+  const host = data.hostname?.trim().toLowerCase() ?? '';
+  return Boolean(host) && getAllowedTurnstileHostnames().has(host);
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: CORS_HEADERS });
+    return new Response('ok', { headers: getCorsHeaders(req) });
   }
   if (req.method !== 'POST') {
-    return jsonResponse({ error: 'Method not allowed' }, 405);
+    return jsonResponse(req, { error: 'Method not allowed' }, 405);
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
@@ -142,19 +270,19 @@ Deno.serve(async (req) => {
   const turnstileSecret = Deno.env.get('TURNSTILE_SECRET_KEY');
 
   if (!supabaseUrl || !secretKey || !turnstileSecret) {
-    return jsonResponse({ error: 'Server submission config incomplete' }, 500);
+    return jsonResponse(req, { error: 'Server submission config incomplete' }, 500);
   }
 
-  let rawBody: unknown;
-  try {
-    rawBody = await req.json();
-  } catch {
-    return jsonResponse({ error: 'Invalid JSON body' }, 400);
+  const bodyResult = await readJsonBodyCapped(req, MAX_REQUEST_BODY_BYTES);
+  if (!bodyResult.ok) {
+    return jsonResponse(req, { error: bodyResult.error }, bodyResult.status);
   }
+  const rawBody = bodyResult.data;
 
   const parsed = SubmitPayloadSchema.safeParse(rawBody);
   if (!parsed.success) {
     return jsonResponse(
+      req,
       {
         error: 'Validation failed',
         details: parsed.error.issues.map((i) => i.message),
@@ -176,6 +304,7 @@ Deno.serve(async (req) => {
   );
   if (!humanOk) {
     return jsonResponse(
+      req,
       { error: 'Human verification failed. Please retry Turnstile.' },
       403,
     );
@@ -194,10 +323,11 @@ Deno.serve(async (req) => {
     .limit(1);
 
   if (dupErr) {
-    return jsonResponse({ error: 'Could not check duplicate event' }, 500);
+    return jsonResponse(req, { error: 'Could not check duplicate event' }, 500);
   }
   if (existing && existing.length > 0) {
     return jsonResponse(
+      req,
       { error: 'An event with this FB/IG link is already listed or in review.' },
       409,
     );
@@ -211,6 +341,7 @@ Deno.serve(async (req) => {
     const decoded = decodeDataUrl(input.posterDataUrl);
     if (!decoded) {
       return jsonResponse(
+        req,
         { error: 'Poster must be WebP, JPEG, or PNG under 2 MB.' },
         400,
       );
@@ -225,7 +356,7 @@ Deno.serve(async (req) => {
       });
 
     if (uploadErr) {
-      return jsonResponse({ error: 'Poster upload failed' }, 500);
+      return jsonResponse(req, { error: 'Poster upload failed' }, 500);
     }
 
     const { data: pub } = admin.storage
@@ -263,8 +394,8 @@ Deno.serve(async (req) => {
     if (uploadedPath) {
       await admin.storage.from('posters').remove([uploadedPath]);
     }
-    return jsonResponse({ error: 'Failed to save submission' }, 500);
+    return jsonResponse(req, { error: 'Failed to save submission' }, 500);
   }
 
-  return jsonResponse({ slug: inserted.slug, status: 'pending' }, 201);
+  return jsonResponse(req, { slug: inserted.slug, status: 'pending' }, 201);
 });

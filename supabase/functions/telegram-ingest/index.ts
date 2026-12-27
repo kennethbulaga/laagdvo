@@ -8,6 +8,7 @@ import {
   formatTelegramPreview,
   insertPendingEvent,
   makeSlug,
+  readResponseBytesCapped,
   removePosterByUrl,
   timingSafeEqual,
   tryFetchAndUploadPoster,
@@ -108,8 +109,8 @@ async function downloadTelegramPhoto(
     throw new Error(`Telegram file download failed: HTTP ${fileRes.status}`);
   }
 
-  const bytes = new Uint8Array(await fileRes.arrayBuffer());
-  if (bytes.byteLength === 0 || bytes.byteLength > MAX_TELEGRAM_FILE_BYTES) {
+  const bytes = await readResponseBytesCapped(fileRes, MAX_TELEGRAM_FILE_BYTES);
+  if (!bytes || bytes.byteLength === 0) {
     throw new Error('Poster photo must be under 2 MB.');
   }
 

@@ -109,6 +109,21 @@ export function checkEdgeFunctions(rootDir) {
             `${loc}: Apify Actor calls must set memory=<=2048 to stay within the 8 GB free-tier concurrent RAM limit`,
           );
         }
+        if (/[?&]token=/.test(line)) {
+          errors.push(
+            `${loc}: pass Apify token via Authorization: Bearer header, not URL query string`,
+          );
+        }
+      }
+      if (/redirect\s*:\s*['"]follow['"]/.test(line)) {
+        errors.push(
+          `${loc}: avoid redirect: 'follow' in Edge Functions (SSRF bypass); use safeFetchPublicHttps() with manual redirect validation`,
+        );
+      }
+      if (/['"]Access-Control-Allow-Origin['"]\s*:\s*['"]\*['"]/.test(line)) {
+        errors.push(
+          `${loc}: avoid wildcard Access-Control-Allow-Origin: '*'; echo only allowlisted origins via ALLOWED_ORIGINS`,
+        );
       }
       if (
         rel.endsWith('_shared/venues.ts') &&
@@ -157,6 +172,29 @@ export function checkEdgeFunctions(rootDir) {
   return errors;
 }
 
+export function checkMigrations(rootDir) {
+  const errors = [];
+  const migDir = path.join(rootDir, 'supabase', 'migrations');
+  if (!fs.existsSync(migDir)) return errors;
+
+  for (const entry of fs.readdirSync(migDir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.sql')) continue;
+    const rel = path.join('supabase', 'migrations', entry.name);
+    const lines = fs
+      .readFileSync(path.join(migDir, entry.name), 'utf8')
+      .split('\n');
+    lines.forEach((line, idx) => {
+      if (line.trim().startsWith('--')) return;
+      if (/\b(?:raw_user_meta_data|user_metadata)\b/i.test(line)) {
+        errors.push(
+          `${rel}:${idx + 1}: never use user_metadata/raw_user_meta_data in SQL auth/RLS logic (user-editable); use app_metadata or auth.users`,
+        );
+      }
+    });
+  }
+  return errors;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const violations = [];
   for (const file of walkTsFiles(path.join(ROOT, 'src'))) {
@@ -165,6 +203,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
 
   violations.push(...checkEdgeFunctions(ROOT));
+  violations.push(...checkMigrations(ROOT));
 
   const readmePath = path.join(ROOT, 'README.md');
   if (fs.existsSync(readmePath)) {

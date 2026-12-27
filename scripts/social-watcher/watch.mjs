@@ -90,9 +90,12 @@ function loadSeen() {
 }
 
 function saveSeen(seenSet) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   const arr = [...seenSet].slice(-MAX_SEEN);
-  fs.writeFileSync(SEEN_PATH, JSON.stringify(arr, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(SEEN_PATH, JSON.stringify(arr, null, 2) + '\n', {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
 }
 
 function sleep(ms) {
@@ -147,7 +150,7 @@ systemctl --user list-timers laagdvo-social.timer`);
 }
 
 async function runLoginMode(executablePath) {
-  fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  fs.mkdirSync(PROFILE_DIR, { recursive: true, mode: 0o700 });
   console.log(`Opening persistent burner profile at:\n  ${PROFILE_DIR}`);
   console.log('Log into your burner Facebook, Instagram, and TikTok accounts in the browser.');
   const context = await chromium.launchPersistentContext(PROFILE_DIR, {
@@ -410,7 +413,7 @@ async function main() {
     return;
   }
 
-  fs.mkdirSync(PROFILE_DIR, { recursive: true });
+  fs.mkdirSync(PROFILE_DIR, { recursive: true, mode: 0o700 });
   const seen = loadSeen();
   const blockedPlatforms = new Set();
   const stats = { checked: 0, queued: 0, skipped: 0, duplicates: 0, errors: 0 };

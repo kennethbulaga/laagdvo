@@ -3,6 +3,7 @@
 // ClaudeBot, PerplexityBot) can read event details without running JavaScript.
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim() ?? '';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
+const SITE_ORIGIN = (process.env.SITE_ORIGIN?.trim() || 'https://laagdvo.me').replace(/\/$/, '');
 
 interface EventMeta {
   slug: string;
@@ -99,7 +100,7 @@ function buildJsonLd(ev: EventMeta, pageUrl: string, fallbackImage: string): str
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const slug = url.searchParams.get('slug') ?? '';
-  const html = await (await fetch(new URL('/index.html', url.origin))).text();
+  const html = await (await fetch(`${SITE_ORIGIN}/index.html`)).text();
   const headers = {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'public, s-maxage=300, stale-while-revalidate=600',
@@ -108,8 +109,8 @@ export async function GET(request: Request): Promise<Response> {
   const ev = await fetchEvent(slug).catch(() => null);
   if (!ev) return new Response(html, { headers });
 
-  const pageUrl = `${url.origin}/events/${ev.slug}`;
-  const fallbackImage = `${url.origin}/og-image.png`;
+  const pageUrl = `${SITE_ORIGIN}/events/${ev.slug}`;
+  const fallbackImage = `${SITE_ORIGIN}/og-image.png`;
   const title = esc(`${ev.title} | LaagDVO`);
   const summary = ev.description ?? '';
   const desc = esc(`${ev.title} at ${ev.venue_name}. ${summary}`.trim().slice(0, 160));
@@ -137,7 +138,7 @@ export async function GET(request: Request): Promise<Response> {
   <p><strong>Where:</strong> ${esc(ev.venue_name)}, ${esc(AREA_LABELS[ev.area] ?? 'Davao City')}</p>
   <p><strong>Entry:</strong> ${esc(ev.entry_fee)}</p>
   ${summary ? `<p>${esc(summary)}</p>` : ''}
-  <p><a href="${url.origin}/">Browse all Davao &amp; Samal events on LaagDVO</a></p>
+  <p><a href="${SITE_ORIGIN}/">Browse all Davao &amp; Samal events on LaagDVO</a></p>
 </main></div>`;
   const output = html
     .replace(STRIP, '')

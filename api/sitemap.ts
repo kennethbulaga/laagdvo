@@ -1,9 +1,10 @@
 // Dynamic sitemap: static routes plus every currently published event (RLS hides expired ones).
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim() ?? '';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
+const SITE_ORIGIN = (process.env.SITE_ORIGIN?.trim() || 'https://laagdvo.me').replace(/\/$/, '');
 
-export async function GET(request: Request): Promise<Response> {
-  const origin = new URL(request.url).origin;
+export async function GET(): Promise<Response> {
+  const origin = SITE_ORIGIN;
   const paths = ['/', '/submit'];
   if (SUPABASE_URL && SUPABASE_KEY) {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/events?status=eq.published&select=slug&limit=1000`, {

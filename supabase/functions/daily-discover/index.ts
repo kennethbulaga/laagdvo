@@ -107,9 +107,7 @@ Deno.serve(async (req) => {
       200,
     );
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Daily discovery run failed';
     console.error('daily-discover error:', err);
-    return jsonResponse({ ok: false, error: message }, 500);
+    return jsonResponse({ ok: false, error: 'Daily discovery run failed' }, 500);
   }
 });

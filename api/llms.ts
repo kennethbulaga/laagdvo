@@ -2,6 +2,7 @@
 // crawlers a clean Markdown directory of LaagDVO and currently published Davao & Samal events.
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim() ?? '';
 const SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? '';
+const SITE_ORIGIN = (process.env.SITE_ORIGIN?.trim() || 'https://laagdvo.me').replace(/\/$/, '');
 
 interface LlmsEventRow {
   slug: string;
@@ -35,8 +36,8 @@ const formatDate = (iso: string): string => {
   }).format(date);
 };
 
-export async function GET(request: Request): Promise<Response> {
-  const origin = new URL(request.url).origin;
+export async function GET(): Promise<Response> {
+  const origin = SITE_ORIGIN;
   const lines: string[] = [
     '# LaagDVO',
     '',

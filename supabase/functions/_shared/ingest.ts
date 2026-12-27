@@ -227,16 +227,16 @@ async function resolveRedirectUrl(rawUrl: string): Promise<string | null> {
   // Try HEAD first to avoid downloading page bodies; fall back to GET if HEAD is rejected.
   for (const method of ['HEAD', 'GET'] as const) {
     try {
-      const res = await fetch(clean, {
+      const fetched = await safeFetchPublicHttps(clean, {
         method,
-        redirect: 'follow',
         signal: AbortSignal.timeout(5000),
       });
+      if (!fetched) continue;
       if (method === 'GET') {
-        await res.body?.cancel();
+        await fetched.res.body?.cancel();
       }
-      if (res.url && res.url !== clean) {
-        const resolved = sanitizeHttpsUrl(res.url);
+      if (fetched.finalUrl && fetched.finalUrl !== clean) {
+        const resolved = sanitizeHttpsUrl(fetched.finalUrl);
         if (resolved) return resolved;
       }
     } catch {
@@ -550,6 +550,148 @@ function isPublicHttpsHost(rawUrl: string): boolean {
   } catch {
     return false;
   }
+}
+
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+export async function safeFetchPublicHttps(
+  rawUrl: string,
+  init: Omit<RequestInit, 'redirect'> = {},
+  maxRedirects = 3,
+): Promise<{ res: Response; finalUrl: string } | null> {
+  let currentUrl = rawUrl;
+  for (let hop = 0; hop <= maxRedirects; hop += 1) {
+    if (!isPublicHttpsHost(currentUrl)) return null;
+    const res = await fetch(currentUrl, { ...init, redirect: 'manual' });
+    if (REDIRECT_STATUSES.has(res.status)) {
+      const location = res.headers.get('location');
+      await res.body?.cancel();
+      if (!location || hop === maxRedirects) return null;
+      try {
+        currentUrl = new URL(location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      continue;
+    }
+    return { res, finalUrl: currentUrl };
+  }
+  return null;
+}
+
+export async function readResponseBytesCapped(
+  res: Response,
+  maxBytes: number,
+): Promise<Uint8Array | null> {
+  const declaredLen = Number(res.headers.get('content-length') ?? '');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    await res.body?.cancel();
+    return null;
+  }
+  if (!res.body) return new Uint8Array(0);
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return out;
+}
+
+export async function readJsonBodyCapped(
+  req: Request,
+  maxBytes: number,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const declaredLen = Number(req.headers.get('content-length') ?? '');
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    await req.body?.cancel();
+    return { ok: false, status: 413, error: 'Payload too large' };
+  }
+  if (!req.body) {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return { ok: false, status: 413, error: 'Payload too large' };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    buf.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  try {
+    return { ok: true, data: JSON.parse(new TextDecoder().decode(buf)) };
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid JSON body' };
+  }
+}
+
+export function matchesImageMagicBytes(bytes: Uint8Array, mime: string): boolean {
+  if (mime === 'image/jpeg') {
+    return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === 'image/png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mime === 'image/webp') {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
 }
 
 async function geocodeDavaoVenue(
@@ -1412,10 +1554,13 @@ interface ApifyFbPostItem {
 async function fetchApifyDavaoFacebookPosts(
   apifyToken: string,
 ): Promise<ApifySocialSplitResult> {
-  const endpoint = `https://api.apify.com/v2/acts/apify~facebook-posts-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}&timeout=45&memory=2048`;
+  const endpoint = `https://api.apify.com/v2/acts/apify~facebook-posts-scraper/run-sync-get-dataset-items?timeout=45&memory=2048`;
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apifyToken}`,
+    },
     body: JSON.stringify({
       startUrls: DAVAO_FB_PAGE_URLS.map((p) => ({ url: p.url })),
       resultsLimit: 2,
@@ -1482,10 +1627,13 @@ interface ApifyIgPostItem {
 async function fetchApifyDavaoInstagramPosts(
   apifyToken: string,
 ): Promise<ApifySocialSplitResult> {
-  const endpoint = `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}&timeout=45&memory=2048`;
+  const endpoint = `https://api.apify.com/v2/acts/apify~instagram-scraper/run-sync-get-dataset-items?timeout=45&memory=2048`;
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apifyToken}`,
+    },
     body: JSON.stringify({
       resultsType: 'posts',
       directUrls: [...DAVAO_IG_URLS],
@@ -1534,20 +1682,24 @@ async function fetchImageInlinePart(
   imageUrl: string,
 ): Promise<{ mime_type: string; data: string } | null> {
   try {
-    const res = await fetch(imageUrl, {
-      redirect: 'follow',
+    const fetched = await safeFetchPublicHttps(imageUrl, {
       signal: AbortSignal.timeout(7_000),
     });
-    if (!res.ok) return null;
-    const rawMime = res.headers
+    if (!fetched || !fetched.res.ok) return null;
+    const rawMime = fetched.res.headers
       .get('content-type')
       ?.split(';')[0]
       .trim()
       .toLowerCase();
     const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-    if (!mime || !ALLOWED_MIMES[mime]) return null;
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    if (bytes.byteLength < 4_000 || bytes.byteLength > 1_500_000) return null;
+    if (!mime || !ALLOWED_MIMES[mime]) {
+      await fetched.res.body?.cancel();
+      return null;
+    }
+    const bytes = await readResponseBytesCapped(fetched.res, 1_500_000);
+    if (!bytes || bytes.byteLength < 4_000 || !matchesImageMagicBytes(bytes, mime)) {
+      return null;
+    }
     return { mime_type: mime, data: bytesToBase64(bytes) };
   } catch {
     return null;
@@ -1567,10 +1719,13 @@ async function fetchApifyDavaoTikTokPosts(
   apifyToken: string,
   nextYear: string,
 ): Promise<DirectScrapedFeedItem[]> {
-  const endpoint = `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?token=${encodeURIComponent(apifyToken)}&timeout=45&memory=2048`;
+  const endpoint = `https://api.apify.com/v2/acts/clockworks~tiktok-scraper/run-sync-get-dataset-items?timeout=45&memory=2048`;
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apifyToken}`,
+    },
     body: JSON.stringify({
       hashtags: ['davaoevents', 'davaocityevents'],
       searchQueries: [`Davao upcoming event ${nextYear}`],
@@ -2390,23 +2545,28 @@ async function downloadAndUploadImageUrl(
   title: string,
   minBytes: number,
 ): Promise<string | null> {
-  if (!isPublicHttpsHost(imageUrl)) return null;
-  const imgRes = await fetch(imageUrl, {
-    redirect: 'follow',
+  const fetched = await safeFetchPublicHttps(imageUrl, {
     headers: { Accept: 'image/webp,image/jpeg,image/png,*/*' },
     signal: AbortSignal.timeout(8_000),
   });
-  if (!imgRes.ok) return null;
+  if (!fetched || !fetched.res.ok) return null;
 
-  const rawMime = imgRes.headers
+  const rawMime = fetched.res.headers
     .get('content-type')
     ?.split(';')[0]
     ?.trim()
     .toLowerCase();
-  if (!rawMime || !ALLOWED_MIMES[rawMime]) return null;
+  if (!rawMime || !ALLOWED_MIMES[rawMime]) {
+    await fetched.res.body?.cancel();
+    return null;
+  }
 
-  const bytes = new Uint8Array(await imgRes.arrayBuffer());
-  if (bytes.byteLength < minBytes || bytes.byteLength > MAX_POSTER_BYTES) {
+  const bytes = await readResponseBytesCapped(fetched.res, MAX_POSTER_BYTES);
+  if (
+    !bytes ||
+    bytes.byteLength < minBytes ||
+    !matchesImageMagicBytes(bytes, rawMime)
+  ) {
     return null;
   }
 
@@ -2446,8 +2606,7 @@ export async function tryFetchAndUploadPoster(
     // Skip Meta login walls (datacenter fetches return generic logos or login redirects).
     if (META_LOGIN_WALL_HOSTS.has(host)) return null;
 
-    const pageRes = await fetch(sourceUrl, {
-      redirect: 'follow',
+    const fetched = await safeFetchPublicHttps(sourceUrl, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (compatible; LaagDVO-Bot/1.0; +https://laagdvo.com)',
@@ -2455,14 +2614,17 @@ export async function tryFetchAndUploadPoster(
       },
       signal: AbortSignal.timeout(5_000),
     });
-    if (!pageRes.ok) return null;
-    const ct = pageRes.headers.get('content-type')?.toLowerCase() ?? '';
+    if (!fetched || !fetched.res.ok) return null;
+    const ct = fetched.res.headers.get('content-type')?.toLowerCase() ?? '';
     if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
+      await fetched.res.body?.cancel();
       return null;
     }
 
-    const html = (await pageRes.text()).slice(0, 200_000);
-    const imageUrl = extractOgImageFromHtml(html, pageRes.url || sourceUrl);
+    const htmlBytes = await readResponseBytesCapped(fetched.res, 200_000);
+    if (!htmlBytes) return null;
+    const html = new TextDecoder().decode(htmlBytes);
+    const imageUrl = extractOgImageFromHtml(html, fetched.finalUrl || sourceUrl);
     if (!imageUrl) return null;
 
     return await downloadAndUploadImageUrl(admin, imageUrl, title, 8 * 1024);
@@ -2483,6 +2645,9 @@ export async function uploadPosterBytes(
   }
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_POSTER_BYTES) {
     throw new Error('Poster must be under 2 MB.');
+  }
+  if (!matchesImageMagicBytes(bytes, mime)) {
+    throw new Error('Poster bytes do not match declared image format.');
   }
 
   const path = `${slug}.${ext}`;
