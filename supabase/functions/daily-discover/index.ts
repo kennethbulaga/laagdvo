@@ -92,6 +92,7 @@ Deno.serve(async (req) => {
         adminChatId,
         preview,
         buildApprovalKeyboard(row.id, siteUrl),
+        autoPosterUrl,
       );
       inserted += 1;
     }

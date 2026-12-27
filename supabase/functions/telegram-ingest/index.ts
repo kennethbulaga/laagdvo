@@ -123,16 +123,62 @@ async function finalizeCardMessage(
   ctx: Context,
   footerHtml: string,
 ): Promise<void> {
-  const originalText = ctx.callbackQuery?.message?.text;
-  if (!originalText) {
-    await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+  const msg = ctx.callbackQuery?.message;
+  const originalText = msg?.text;
+  if (originalText) {
+    await ctx.editMessageText(`${escapeHtml(originalText)}\n\n${footerHtml}`, {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      reply_markup: { inline_keyboard: [] },
+    });
     return;
   }
 
-  await ctx.editMessageText(`${escapeHtml(originalText)}\n\n${footerHtml}`, {
+  const originalCaption = msg?.caption;
+  if (originalCaption) {
+    const plainFooterLen = footerHtml.replace(/<[^>]+>/g, '').length;
+    const maxBase = Math.max(0, 1020 - plainFooterLen);
+    const trimmed =
+      originalCaption.length > maxBase
+        ? `${originalCaption.slice(0, Math.max(0, maxBase - 1))}…`
+        : originalCaption;
+    await ctx.editMessageCaption({
+      caption: `${escapeHtml(trimmed)}\n\n${footerHtml}`,
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: [] },
+    });
+    return;
+  }
+
+  await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } });
+}
+
+async function replyWithPreview(
+  ctx: Context,
+  preview: string,
+  replyMarkup: ReturnType<typeof buildApprovalKeyboard>,
+  posterUrl?: string | null,
+): Promise<void> {
+  const trimmedPoster = posterUrl?.trim();
+  const plainLen = preview.replace(/<[^>]+>/g, '').length;
+
+  if (trimmedPoster && plainLen <= 1024) {
+    try {
+      await ctx.replyWithPhoto(trimmedPoster, {
+        caption: preview,
+        parse_mode: 'HTML',
+        reply_markup: replyMarkup,
+      });
+      return;
+    } catch (err) {
+      console.warn('Telegram replyWithPhoto fallback to reply:', err);
+    }
+  }
+
+  await ctx.reply(preview, {
     parse_mode: 'HTML',
     link_preview_options: { is_disabled: true },
-    reply_markup: { inline_keyboard: [] },
+    reply_markup: replyMarkup,
   });
 }
 
@@ -195,11 +241,12 @@ function createBotHandler(config: {
           },
         );
 
-        await ctx.reply(preview, {
-          parse_mode: 'HTML',
-          link_preview_options: { is_disabled: true },
-          reply_markup: buildApprovalKeyboard(row.id, cleanSiteUrl),
-        });
+        await replyWithPreview(
+          ctx,
+          preview,
+          buildApprovalKeyboard(row.id, cleanSiteUrl),
+          autoPosterUrl,
+        );
         inserted += 1;
       }
 
@@ -383,11 +430,12 @@ function createBotHandler(config: {
         },
       );
 
-      await ctx.reply(preview, {
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true },
-        reply_markup: buildApprovalKeyboard(inserted.id, cleanSiteUrl),
-      });
+      await replyWithPreview(
+        ctx,
+        preview,
+        buildApprovalKeyboard(inserted.id, cleanSiteUrl),
+        uploaded.publicUrl,
+      );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to process poster.';
@@ -466,11 +514,12 @@ function createBotHandler(config: {
         },
       );
 
-      await ctx.reply(preview, {
-        parse_mode: 'HTML',
-        link_preview_options: { is_disabled: true },
-        reply_markup: buildApprovalKeyboard(inserted.id, cleanSiteUrl),
-      });
+      await replyWithPreview(
+        ctx,
+        preview,
+        buildApprovalKeyboard(inserted.id, cleanSiteUrl),
+        autoPosterUrl,
+      );
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Failed to search event.';

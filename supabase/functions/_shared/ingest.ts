@@ -1630,15 +1630,19 @@ const POLISH_BATCH_SCHEMA = {
         type: 'OBJECT',
         properties: {
           idx: { type: 'INTEGER' },
+          is_davao: { type: 'BOOLEAN' },
           category: { type: 'STRING', enum: [...CATEGORIES] },
           description: { type: 'STRING' },
         },
-        required: ['idx', 'category', 'description'],
+        required: ['idx', 'is_davao', 'category', 'description'],
       },
     },
   },
   required: ['items'],
 };
+
+const REFUSAL_DESC_RE =
+  /\b(outside the allowed scope|outside davao city|not located in davao)\b/i;
 
 export async function discoverDavaoEventsWithGemini(params: {
   apiKey: string;
@@ -1973,7 +1977,7 @@ export async function discoverDavaoEventsWithGemini(params: {
         raw_description: r.description ?? '',
       }));
       const polishPrompt = [
-        `For each Davao/Samal event below, return its exact idx, best category, and a clean 1–2 sentence plain-text description (<=350 chars) following all humanizer rules (no hype words, no em-dashes, no emojis, no markdown, no invented details). Return an entry for every idx.`,
+        `For each event below, return its exact idx, is_davao (true ONLY if the venue is in Davao City or Island Garden City of Samal; false for other cities/municipalities like Santo Tomas, Tagum, Panabo, Digos, Cebu, Manila, etc.), best category, and a clean 1–2 sentence plain-text description (<=350 chars) following all humanizer rules (no hype words, no em-dashes, no emojis, no markdown, no invented details). Never write a scope-refusal message inside description—set is_davao to false instead. Return an entry for every idx.`,
         JSON.stringify(polishInput),
       ].join('\n\n');
 
@@ -1986,8 +1990,14 @@ export async function discoverDavaoEventsWithGemini(params: {
         useGoogleSearch: false,
       });
       const parsedPolish = JSON.parse(stripJsonFences(polished.text)) as {
-        items?: Array<{ idx?: number; category?: string; description?: string }>;
+        items?: Array<{
+          idx?: number;
+          is_davao?: boolean;
+          category?: string;
+          description?: string;
+        }>;
       };
+      const droppedIndices = new Set<number>();
       for (const p of parsedPolish.items ?? []) {
         if (
           typeof p.idx === 'number' &&
@@ -1995,8 +2005,13 @@ export async function discoverDavaoEventsWithGemini(params: {
           p.idx < results.length
         ) {
           const target = results[p.idx];
-          if (p.description?.trim()) {
-            target.description = p.description.trim().slice(0, 400);
+          const desc = p.description?.trim() ?? '';
+          if (p.is_davao === false || REFUSAL_DESC_RE.test(desc)) {
+            droppedIndices.add(p.idx);
+            continue;
+          }
+          if (desc) {
+            target.description = desc.slice(0, 400);
           }
           if (
             p.category &&
@@ -2005,6 +2020,11 @@ export async function discoverDavaoEventsWithGemini(params: {
             target.category = p.category as IngestCategory;
           }
         }
+      }
+      if (droppedIndices.size > 0) {
+        const kept = results.filter((_, idx) => !droppedIndices.has(idx));
+        results.length = 0;
+        results.push(...kept);
       }
     } catch (polishErr) {
       console.warn(
@@ -2677,7 +2697,53 @@ export async function sendTelegramMessage(
   chatId: number | string,
   text: string,
   replyMarkup?: unknown,
+  posterUrl?: string | null,
 ): Promise<{ message_id: number }> {
+  const trimmedPoster = posterUrl?.trim();
+  const plainLen = text.replace(/<[^>]+>/g, '').length;
+
+  if (trimmedPoster && plainLen <= 1024) {
+    try {
+      const photoBody: Record<string, unknown> = {
+        chat_id: chatId,
+        photo: trimmedPoster,
+        caption: text,
+        parse_mode: 'HTML',
+      };
+      if (replyMarkup !== undefined) {
+        photoBody.reply_markup = replyMarkup;
+      }
+
+      const photoRes = await fetch(
+        `https://api.telegram.org/bot${botToken}/sendPhoto`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(photoBody),
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      const photoData = (await photoRes.json()) as {
+        ok?: boolean;
+        description?: string;
+        result?: { message_id?: number };
+      };
+      if (
+        photoRes.ok &&
+        photoData.ok &&
+        typeof photoData.result?.message_id === 'number'
+      ) {
+        return { message_id: photoData.result.message_id };
+      }
+      console.warn(
+        'Telegram sendPhoto fallback to sendMessage:',
+        photoData.description ?? `HTTP ${photoRes.status}`,
+      );
+    } catch (err) {
+      console.warn('Telegram sendPhoto fallback to sendMessage:', err);
+    }
+  }
+
   const endpoint = `https://api.telegram.org/bot${botToken}/sendMessage`;
   const body: Record<string, unknown> = {
     chat_id: chatId,

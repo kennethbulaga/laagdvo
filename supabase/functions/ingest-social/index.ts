@@ -215,6 +215,7 @@ Deno.serve(async (req) => {
       adminChatId,
       preview,
       buildApprovalKeyboard(row.id, siteUrl),
+      posterUrl,
     );
 
     return jsonResponse(
